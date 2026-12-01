@@ -522,13 +522,8 @@ if (root) {
     try { sessionStorage.setItem(LOUPE_CHOICE_KEY, JSON.stringify(loupeChoice)); } catch { /* приватный режим */ }
   }
 
-  function numberOf(text) {
-    const n = parseFloat(String(text || "").replace(",", "."));
-    return Number.isFinite(n) ? n : null;
-  }
-
   // Бинокулярная лупа. Увеличение и рабочее расстояние выбираются независимо; от увеличения меняется
-  // только поле обзора — оно рисуется кругом, который плавно сужается, а число «докручивается»
+  // только поле обзора — под выбором показываем его в миллиметрах для выбранного увеличения
   function renderLoupe(ui) {
     const el = document.createElement("div");
     el.className = "chat-widget chat-loupe";
@@ -538,12 +533,6 @@ if (root) {
     const kind = LOUPE_KINDS[ui.kind] ? `<span class="chat-loupe__kind">${LOUPE_KINDS[ui.kind]}</span>` : "";
     const name = p.slug ? `<a href="/product/${encodeURIComponent(p.slug)}/">${escapeHTML(p.name)}</a>` : escapeHTML(p.name);
     const price = p.price_rub != null ? formatPrice(p.price_rub) : "цена по запросу";
-    // Поле обзора рисуется полосой из центра: шире полоса — больше видно. Без цифр: по миллиметрам, если они
-    // заполнены у всех увеличений, иначе по увеличению (чем оно больше, тем поле уже)
-    const mm = options.map(o => numberOf(o.field));
-    const zooms = options.map(o => numberOf(o.zoom));
-    const sizes = mm.every(f => f) ? mm : zooms.every(z => z) ? zooms.map(z => 1 / z) : null;
-    const widest = sizes ? Math.max(...sizes) : 0;
     const seg = (items, group, label) => `<div class="chat-loupe__label">${label}</div>
       <div class="chat-loupe__seg" data-group="${group}" style="--n:${items.length}">${
         items.map((t, i) => `<button type="button" data-i="${i}">${escapeHTML(t)}</button>`).join("")}</div>`;
@@ -552,26 +541,21 @@ if (root) {
       <div class="chat-loupe__meta">${price} · ${escapeHTML(p.availability)}</div>
       ${options.length > 1 ? seg(options.map(o => o.zoom), "zoom", "Увеличение")
         : `<div class="chat-loupe__label">Увеличение</div><div class="chat-loupe__fixed">${escapeHTML(options[0].zoom)}</div>`}
+      ${options.some(o => o.field) ? `<div class="chat-loupe__view">Поле обзора — <b></b></div>` : ""}
       ${distances.length > 1 ? seg(distances, "distance", "Рабочее расстояние")
         : distances.length ? `<div class="chat-loupe__label">Рабочее расстояние</div><div class="chat-loupe__fixed">${escapeHTML(distances[0])}</div>` : ""}
-      ${ui.ipd ? `<div class="chat-loupe__label">Межзрачковое расстояние</div><div class="chat-loupe__fixed">${escapeHTML(ui.ipd)}</div>` : ""}
-      ${sizes ? `<div class="chat-loupe__view">
-        <div class="chat-loupe__label">Поле обзора</div>
-        <div class="chat-loupe__track" aria-hidden="true"><u class="chat-loupe__bar"></u></div>
-        <div class="chat-loupe__ends"><span>уже</span><span>шире</span></div>
-      </div>` : ""}
       ${p.price_rub != null ? `<button type="button" class="product-card__cart chat-loupe__cart" data-product-id="${p.id}">В корзину</button>
         <div class="chat-loupe__hint">Выбранное увеличение и расстояние подставятся в форму заказа</div>` : ""}`;
-    const bar = el.querySelector(".chat-loupe__bar");
+    const field = el.querySelector(".chat-loupe__view");
     function pick(group, i) {
       el.querySelectorAll(`[data-group="${group}"] button`).forEach((b, n) => b.classList.toggle("is-on", n === i));
     }
     function selectZoom(i) {
       pick("zoom", i);
-      if (!bar) return;
-      // Одно увеличение — сравнивать не с чем, полоса средней ширины
-      const width = options.length === 1 ? 60 : Math.max(22, (sizes[i] / widest) * 100);
-      bar.style.width = `${width}%`;
+      if (!field) return;
+      // У этого увеличения поле обзора не заполнено — строку прячем, а не пишем прочерк
+      field.hidden = !options[i].field;
+      field.querySelector("b").textContent = options[i].field || "";
     }
     let zoomAt = options.length - 1;
     let distanceAt = 0;

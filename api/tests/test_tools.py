@@ -172,6 +172,13 @@ def test_show_loupe_needs_the_checkbox_and_zooms(catalog):
     assert output.result["options"][1] == {"zoom": "3.5×", "field": "95 мм"}
 
 
+def test_loupe_field_of_view_is_shown_in_mm_and_skipped_when_empty(catalog):
+    # Блок показывает поле обзора числом под увеличением: «130» из админки → «130 мм», пустое — без поля
+    make_loupe(catalog["loupe"], zooms=(("2.5×", "130"), ("3.5×", "")))
+    options = run_tool("show_loupe", {"product_id": catalog["loupe"]}).result["options"]
+    assert options == [{"zoom": "2.5×", "field": "130 мм"}, {"zoom": "3.5×"}]
+
+
 def test_loupe_distances_are_independent_of_zoom_and_ipd_only_for_individual(catalog):
     make_loupe(catalog["loupe"])
     result = run_tool("show_loupe", {"product_id": catalog["loupe"]}).result

@@ -59,7 +59,7 @@ def last_shown(body: dict) -> list[int]:
     return shown
 
 
-def answer_after_tool(name: str, result) -> Reply:
+def answer_after_tool(name: str, result, wants_buy: bool = False) -> Reply:
     if isinstance(result, str):
         return Reply(blocks=[thinking(), text(f"Не получилось: {result}")])
     if name == "search_products":
@@ -67,7 +67,8 @@ def answer_after_tool(name: str, result) -> Reply:
         if not products:
             return Reply(blocks=[thinking(), text("В каталоге такого не нашёл. Расскажите подробнее, что нужно, — подберу альтернативу.")])
         with_loupe = [p for p in products if p.get("loupe_options")]
-        if len(products) == 1 and with_loupe:
+        # Блок лупы — только когда клиент просит оформить или купить; при подборе — карточка
+        if len(products) == 1 and with_loupe and wants_buy:
             return Reply(blocks=[thinking(), tool_use("show_loupe", {"product_id": with_loupe[0]["id"]})],
                          stop_reason="tool_use")
         loupes = [p for p in products if "луп" in p["name"].lower()]
@@ -84,9 +85,8 @@ def answer_after_tool(name: str, result) -> Reply:
             "\n[[Сравнить | Положить в корзину]]")])
     if name == "show_loupe":
         return Reply(blocks=[thinking(), text(
-            "Переключайте увеличение — рабочее расстояние и поле обзора меняются. "
-            "Для кого подбираете: терапевт, хирург, ортопед? Подскажу, какое увеличение взять."
-            "\n[[Для терапевта | Для хирурга | Оформить заказ]]")])
+            "Выберите увеличение и рабочее расстояние и нажмите «В корзину» — выбор подставится в форму заказа."
+            "\n[[Оформить заказ | Связаться с менеджером]]")])
     if name == "show_comparison":
         products = result.get("products", [])
         rows = result.get("rows", [])
@@ -171,7 +171,10 @@ def decide(body: dict) -> Reply:
         if tool == "cart_set_item" and wants_order and "open_order_form" in available:
             return Reply(blocks=[thinking(), text("Положил в корзину, открываю оформление."),
                                  tool_use("open_order_form", {})], stop_reason="tool_use")
-        return answer_after_tool(tool, result)
+        last = next((user_text(m).lower() for m in reversed(messages)
+                     if m["role"] == "user" and user_text(m).strip()), "")
+        wants_buy = any(w in last for w in ("оформ", "беру", "куп", "заказ"))
+        return answer_after_tool(tool, result, wants_buy)
 
     said = "".join(b.get("text", "") for b in content if isinstance(b, dict)) if isinstance(content, list) else content
     low = said.lower()

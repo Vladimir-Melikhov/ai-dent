@@ -240,7 +240,7 @@ def describe_widget(ui: dict) -> str:
     if kind == "comparison":
         return "сравнение: " + ", ".join(p["name"] for p in ui["table"]["products"])
     if kind == "loupe":
-        return f"лупа с ползунком: {ui['product']['name']}, вариантов: {len(ui['options'])}"
+        return f"блок лупы: {ui['product']['name']}, увеличений: {len(ui['options'])}"
     if kind == "quote":
         return f"КП № {ui.get('number')} на {rub(ui.get('total') or 0)}"
     return {"lead_form": "форма заявки", "order_form": "форма заказа"}.get(kind, kind)

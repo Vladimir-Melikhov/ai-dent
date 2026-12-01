@@ -95,7 +95,7 @@ def brief(product: Product) -> dict:
     if product.price_rub is None:
         data["price_note"] = "цена по запросу: курса валюты нет"
     if loupe_view(product):
-        data["loupe_options"] = "есть: покажи через show_loupe"
+        data["loupe_options"] = "есть: блок выбора show_loupe — только когда клиент просит оформить или купить"
     return data
 
 
@@ -377,7 +377,8 @@ def loupe_view(product: Product) -> dict | None:
                     "price_rub": money(product.price_rub),
                     "availability": "в наличии" if product.stock_qty > 0 else "под заказ"},
         "kind": product.loupe_kind or None,
-        "options": [{"zoom": o.zoom, **({"field": o.field_of_view} if o.field_of_view else {})}
+        "options": [{"zoom": o.zoom, **({"field": measure_text(o.field_of_view.strip(), "мм")}
+                                        if (o.field_of_view or "").strip() else {})}
                     for o in product.loupe_options],
         # Рабочее расстояние от увеличения не зависит — свой список
         "distances": [d.distance for d in product.loupe_distances],
@@ -774,7 +775,8 @@ TOOLS: list[Tool] = [
         description=(
             "Показать клиенту бинокулярную лупу: выбор увеличения (от него зависит поле обзора), выбор рабочего "
             "расстояния (от увеличения не зависит) и кнопку «В корзину»; выбранное подставится в форму заказа. "
-            "Только для луп с данными о вариантах увеличения; для одной лупы, вместо карточки. Текст пишешь сам."
+            "Только когда клиент сам просит оформить или купить эту лупу — при подборе показывай карточку. "
+            "Только для луп с данными о вариантах увеличения. Текст пишешь сам."
         ),
         args=LoupeArgs, schema=obj({"product_id": {"type": "integer"}}, ["product_id"]),
         run=run_loupe, status="preparing",

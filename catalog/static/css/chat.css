@@ -862,28 +862,9 @@
   .chat-loupe__seg button.is-on { background: #fff; color: var(--text); font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
   .chat-loupe__fixed { font-size: 18px; font-weight: 700; }
 
-  .chat-loupe__view { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
-
-  /* Поле обзора: полоса растёт из центра — шире полоса, больше видно */
-  .chat-loupe__track {
-    display: flex;
-    justify-content: center;
-    height: 14px;
-    margin-top: 8px;
-    border-radius: 7px;
-    background: rgba(15, 20, 28, .08);
-  }
-
-  .chat-loupe__bar {
-    display: block;
-    width: 60%;
-    height: 100%;
-    border-radius: 7px;
-    background: var(--text);
-    transition: width .45s cubic-bezier(.3, 1.2, .5, 1);
-  }
-
-  .chat-loupe__ends { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: var(--muted); }
+  /* Поле обзора — под увеличением, меняется вместе с ним */
+  .chat-loupe__view { margin-top: 6px; font-size: 13px; color: var(--muted); }
+  .chat-loupe__view b { color: var(--text); }
 
   .chat__lead-btn {
     display: block;
