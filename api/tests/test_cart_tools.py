@@ -176,6 +176,23 @@ def test_order_form_only_with_items(owner, catalog):
     assert output.result["items_count"] == 1 and output.result["total_rub"] == 97000.0
 
 
+def test_order_form_carries_microscope_configuration_masked(owner, catalog):
+    """Комплектацию микроскопа ИИ передаёт в форму — она подставится в комментарий к заказу."""
+    run_tool(owner, "cart_set_item", {"product_id": catalog["loupe"], "quantity": 1})
+    note = "AM-5000, потолочное крепление; вариоскоп — цену уточнит менеджер. Звонить +7 999 123-45-67"
+    output = run_tool(owner, "open_order_form", {"note": note})
+    expected = "AM-5000, потолочное крепление; вариоскоп — цену уточнит менеджер. Звонить [телефон]"
+    assert output.widget == {"widget": "order_form", "note": expected}
+
+    async def hydrate():
+        async with async_session_factory() as session:
+            return await hydrate_widget(session, output.widget)
+
+    assert run_async(hydrate()) == {"widget": "order_form", "note": expected}
+    with pytest.raises(ToolError, match="некорректные аргументы"):
+        run_tool(owner, "open_order_form", {"note": "x" * 1001})
+
+
 def test_status_events_show_card_without_turn(client, redis_sync, conversation, fake_model):
     """order_confirmed / order_paid / order_cancelled — только карточка, хода агента нет."""
     with connect(client, make_ticket(redis_sync, conversation)) as ws:

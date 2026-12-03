@@ -183,7 +183,8 @@ if (root) {
     return el;
   }
 
-  function renderOrderForm() {
+  // note — комплектация микроскопа от ИИ: подставляется в комментарий, клиент может поправить
+  function renderOrderForm(note = "") {
     const form = document.createElement("form");
     form.className = "chat-widget chat-form chat-order";
     form.noValidate = true;
@@ -217,6 +218,7 @@ if (root) {
       </div>
       <p class="chat-form__error" role="alert"></p>`;
     const f = form.elements;
+    if (note) { f.comment.value = note; f.comment.rows = 5; }
     const error = form.querySelector(".chat-form__error");
     const submit = form.querySelector("button[type=submit]");
     let version = "";
@@ -601,7 +603,7 @@ if (root) {
     // sent — номер заявки или заказа, отправленных из этой формы; true — форма уже неактуальна, номера нет
     const done = sent => (sent === true ? null : sent);
     if (ui.widget === "lead_form") return options.leadSent ? leadDone(done(options.leadSent)) : renderLeadForm("ai");
-    if (ui.widget === "order_form") return options.orderSent ? orderDone(done(options.orderSent)) : renderOrderForm();
+    if (ui.widget === "order_form") return options.orderSent ? orderDone(done(options.orderSent)) : renderOrderForm(ui.note);
     return null;
   }
 

@@ -405,6 +405,8 @@ async def hydrate_widget(session: AsyncSession, widget: dict) -> dict | None:
     if kind == "quote":
         quote = await session.get(Quote, uuid.UUID(widget["quote_id"]))
         return cart.quote_card(quote) if quote else None
+    if kind == "order_form" and widget.get("note"):
+        return {"widget": kind, "note": widget["note"]}
     if kind in ("lead_form", "order_form"):
         return {"widget": kind}
     return None
@@ -662,6 +664,10 @@ class LeadArgs(Args):
     topic: str = Field(min_length=1, max_length=300)
 
 
+class OrderFormArgs(Args):
+    note: str = Field(default="", max_length=1000)
+
+
 async def run_get_cart(ctx: ToolContext, args: EmptyArgs) -> ToolOutput:
     return ToolOutput(await cart.cart_summary(ctx.session, ctx.owner))
 
@@ -696,14 +702,16 @@ async def run_create_quote(ctx: ToolContext, args: QuoteArgs) -> ToolOutput:
     )
 
 
-async def run_open_order_form(ctx: ToolContext, args: EmptyArgs) -> ToolOutput:
-    """Форма оформления в ленте чата: состав — текущая корзина, данные покупателя клиент вводит сам."""
+async def run_open_order_form(ctx: ToolContext, args: OrderFormArgs) -> ToolOutput:
+    """Форма оформления в ленте чата: состав — текущая корзина, данные покупателя клиент вводит сам.
+    note — комплектация микроскопа: подставляется в комментарий к заказу, клиент может поправить."""
     summary = await cart.cart_summary(ctx.session, ctx.owner)
     if not summary["items"]:
         raise ToolError("корзина пуста — сначала положи товары через cart_set_item")
+    note = mask_pii(args.note.strip())
     return ToolOutput({"shown": True, "items_count": summary["count"], "total_rub": summary["total_rub"],
                        "note": "Форма показана; результат придёт событием"},
-                      widget={"widget": "order_form"})
+                      widget={"widget": "order_form", **({"note": note} if note else {})})
 
 
 async def run_open_lead_form(ctx: ToolContext, args: LeadArgs) -> ToolOutput:
@@ -814,9 +822,11 @@ TOOLS: list[Tool] = [
         name="open_order_form",
         description=(
             "Показать в чате форму оформления заказа по текущей корзине: клиент сам вводит данные покупателя "
-            "и доставки. Только при непустой корзине. Результат придёт системным сообщением."
+            "и доставки. Только при непустой корзине. Результат придёт системным сообщением. "
+            "note — для микроскопа: комплектация, которую собрали с клиентом (модель, крепление, опции с ценами "
+            "из базы знаний), до 1000 символов, без личных данных; подставится в комментарий к заказу."
         ),
-        args=EmptyArgs, schema=obj({}), run=run_open_order_form, status="preparing",
+        args=OrderFormArgs, schema=obj({"note": {"type": "string"}}), run=run_open_order_form, status="preparing",
     ),
     Tool(
         name="open_lead_form",
