@@ -290,7 +290,6 @@ REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 CONTACT_PHONE = env("CONTACT_PHONE", default="")
 CONTACT_EMAIL = env("CONTACT_EMAIL", default="aident24@yandex.ru")
 CONTACT_TELEGRAM = env("CONTACT_TELEGRAM", default="aident24").lstrip("@")
-CONTACT_HOURS = env("CONTACT_HOURS", default="")
 
 SITE_ORIGIN = env("SITE_ORIGIN", default="http://localhost").rstrip("/")
 

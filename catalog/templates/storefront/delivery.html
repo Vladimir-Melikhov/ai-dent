@@ -106,6 +106,41 @@
     margin: 0;
   }
 
+  .delivery-card {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    align-items: center;
+    gap: 32px;
+    padding: 30px 34px;
+  }
+
+  .delivery-card .info-card__title { font-size: 20px; }
+
+  .delivery-card__carriers {
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 18px 0 0;
+    padding: 0;
+  }
+
+  .delivery-card__carriers li {
+    padding: 8px 15px;
+    border-radius: var(--radius-pill);
+    background: rgba(15, 20, 28, .05);
+    border: 1px solid var(--border-soft);
+    font-size: 13.5px;
+    font-weight: 650;
+    color: var(--text);
+  }
+
+  .delivery-card__art {
+    width: 100%;
+    height: auto;
+    color: var(--text);
+  }
+
   .info-block {
     background: rgba(255, 255, 255, .72);
     backdrop-filter: blur(20px) saturate(160%);
@@ -202,6 +237,8 @@
     .info-hero__title { margin-bottom: 28px; }
     .info-grid { margin-bottom: 32px; }
     .info-card { padding: 22px 20px; }
+    .delivery-card { grid-template-columns: 1fr; gap: 18px; }
+    .delivery-card__art { order: -1; max-width: 240px; }
     .info-block { padding: 24px 20px; }
     .product-page__tooth { opacity: .35; }
   }
@@ -221,16 +258,31 @@
 
   <div class="info-grid">
 
-    <div class="info-card">
-      <div class="info-card__icon">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="1" y="3" width="15" height="13"></rect>
-          <path d="M16 8h4l3 3v5h-7V8z"></path>
-          <circle cx="5.5" cy="18.5" r="2.5"></circle><circle cx="18.5" cy="18.5" r="2.5"></circle>
-        </svg>
+    <div class="info-card delivery-card">
+      <div class="delivery-card__body">
+        <div class="info-card__title">Транспортные компании</div>
+        <p class="info-card__text">До пункта выдачи или до двери — по всей России.</p>
+        <ul class="delivery-card__carriers">
+          <li>СДЭК</li>
+          <li>Деловые линии</li>
+          <li>Яндекс Доставка</li>
+        </ul>
       </div>
-      <div class="info-card__title">Транспортные компании</div>
-      <p class="info-card__text">СДЭК, Деловые линии и Яндекс Доставка — до пункта выдачи или до двери, по всей России.</p>
+      <svg class="delivery-card__art" viewBox="0 0 160 80" fill="none" stroke="currentColor" stroke-width="1.8"
+           stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4 70h152" opacity=".3"></path>
+        <rect x="8" y="22" width="62" height="38" rx="4" fill="rgba(15,20,28,.04)"></rect>
+        <path d="M8 50h62" opacity=".35"></path>
+        <path d="M70 32h18l12 13v15H70z" fill="rgba(15,20,28,.04)"></path>
+        <path d="M75 36h11l8 9H75z"></path>
+        <circle cx="26" cy="62" r="7" fill="#fff"></circle><circle cx="26" cy="62" r="2.5"></circle>
+        <circle cx="86" cy="62" r="7" fill="#fff"></circle><circle cx="86" cy="62" r="2.5"></circle>
+        <circle cx="134" cy="24" r="5"></circle>
+        <path d="M134 30v20M134 50l-5 19M134 50l5 19"></path>
+        <rect x="112" y="33" width="15" height="13" rx="1.5" fill="rgba(15,20,28,.06)"></rect>
+        <path d="M119.5 33v4.5"></path>
+        <path d="M134 33l-7 5M134 38l-7 5"></path>
+      </svg>
     </div>
 
   </div>

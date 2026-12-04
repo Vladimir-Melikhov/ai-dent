@@ -401,6 +401,10 @@
     line-height: 1.5;
     color: #5c6370;
   }
+  .contact-card__note strong {
+    font-weight: 700;
+    color: #11151b;
+  }
   @media (max-width: 640px) {
     .contact-grid { grid-template-columns: 1fr; }
     .contact-card { padding: 20px 18px; }
@@ -434,7 +438,7 @@
     <a class="contact-card" href="tel:{{ contact_phone_href }}">
       <div class="contact-card__label">Телефон</div>
       <div class="contact-card__value">{{ contact_phone }}</div>
-      {% if contact_hours %}<p class="contact-card__note">{{ contact_hours }}</p>{% endif %}
+      <p class="contact-card__note"><strong>Работаем 24/7</strong></p>
     </a>
     {% endif %}
     {% if contact_email %}
@@ -452,7 +456,6 @@
     <div class="contact-card">
       <div class="contact-card__label">Адрес</div>
       <div class="contact-card__value">Московская обл., г. Реутов</div>
-      <p class="contact-card__note">Отправляем по всей России. Самовывоз — по согласованию с менеджером.</p>
     </div>
   </div>
 

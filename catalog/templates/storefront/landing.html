@@ -122,6 +122,14 @@
         <button
           type="button"
           class="chip"
+          data-q="бинокуляр"
+        >
+          Бинокуляры
+        </button>
+
+        <button
+          type="button"
+          class="chip"
           data-q="наконечник"
         >
           Наконечники
@@ -130,25 +138,17 @@
         <button
           type="button"
           class="chip"
-          data-q="установка"
+          data-q="микроскоп"
         >
-          Установки
+          Микроскопы
         </button>
 
         <button
           type="button"
           class="chip"
-          data-q="рентген"
+          data-q="сканер"
         >
-          Рентген и диагностика
-        </button>
-
-        <button
-          type="button"
-          class="chip"
-          data-q="стерилиз"
-        >
-          Стерилизация
+          Сканеры
         </button>
       </div>
     </div>
@@ -207,7 +207,7 @@
            <div class="optics-side__line"></div>
            <div class="optics-side__title">Решения</div>
            <a href="{% url 'storefront:catalog' %}?category=optika&q=микроскоп" class="optics-side__item">Микроскопы</a>
-           <a href="{% url 'storefront:catalog' %}?category=optika&q=лупы" class="optics-side__item">Лупы</a>
+           <a href="{% url 'storefront:catalog' %}?category=optika&q=бинокуляр" class="optics-side__item">Бинокуляры</a>
            <a href="{% url 'storefront:catalog' %}?category=optika&q=освещение" class="optics-side__item">Освещение</a>
            <a href="{% url 'storefront:catalog' %}?category=optika&q=аксессуары" class="optics-side__item">Аксессуары</a>
          </div>
