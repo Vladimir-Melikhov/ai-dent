@@ -1122,6 +1122,12 @@
       
         color: #0d1319;
       }
+
+      /* Длинный заголовок («Цифровое оборудование») — мельче, чтобы не наезжал на картинку */
+      .optics-heading--long {
+        font-size: clamp(44px, 4.6vw, 66px);
+        line-height: 0.95;
+      }
       
       
       /* ============================================================
@@ -1791,6 +1797,10 @@
         .optics-heading {
           font-size: 56px;
           margin-bottom: 10px;
+        }
+
+        .optics-heading--long {
+          font-size: 40px;
         }
       
       
