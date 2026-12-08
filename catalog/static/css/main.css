@@ -2424,10 +2424,10 @@
   }
 }
 
-/* Ссылка на весь каталог над категориями — только на телефоне */
+/* Ссылка на весь каталог над категориями — везде, где меню в шапке спрятано (телефон, планшет) */
 .all-catalog { display: none; }
 
-@media (max-width: 640px) {
+@media (max-width: 960px) {
   .all-catalog {
     display: flex;
     justify-content: flex-start;
