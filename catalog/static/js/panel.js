@@ -107,7 +107,10 @@
         button.dataset.confirm = action.confirm;
         if (action.stage) button.dataset.stage = action.stage;
         if (action.ask_cost) { button.dataset.askCost = '1'; button.dataset.value = action.cost || ''; }
-        if (action.ask_link) { button.dataset.askLink = '1'; button.dataset.value = action.link || ''; button.dataset.submit = action.link_submit || ''; }
+        if (action.ask_link) {
+          button.dataset.askLink = '1'; button.dataset.value = action.link || ''; button.dataset.submit = action.link_submit || '';
+          if (action.link_required) button.dataset.required = '1';
+        }
         bar.append(button);
       }
       const extra = $('#dlg-extra');
@@ -136,9 +139,9 @@
     const target = event.target.closest('[data-new],[data-edit],[data-close],[data-delete],[data-action],[data-ask-cost],[data-ask-link],[data-copy],[data-check],[data-check-all]');
     if (!target) return;
     if (target.matches('[data-ask-cost]')) payWithCost(target.dataset.url, target.dataset.text, target.dataset.value || '');
-    else if (target.matches('[data-ask-link]:not([data-action])')) postWithLink(target.dataset.url, target.dataset.text, target.dataset.value || '', target.dataset.submit);
+    else if (target.matches('[data-ask-link]:not([data-action])')) postWithLink(target.dataset.url, target.dataset.text, target.dataset.value || '', target.dataset.submit, Boolean(target.dataset.required));
     else if (target.matches('[data-action]')) {
-      if (target.dataset.askLink) { postWithLink(target.dataset.action, target.dataset.confirm, target.dataset.value || '', target.dataset.submit); return; }
+      if (target.dataset.askLink) { postWithLink(target.dataset.action, target.dataset.confirm, target.dataset.value || '', target.dataset.submit, Boolean(target.dataset.required)); return; }
       if (target.dataset.stage) { moveDeal(target); return; }
       if (target.dataset.askCost) { payWithCost(target.dataset.action, target.dataset.confirm, target.dataset.value || ''); return; }
       if (target.dataset.confirm && !confirm(target.dataset.confirm)) return;
@@ -214,14 +217,17 @@
     form.submit();
   }
 
-  // --- ссылка СБП: вопрос в окне, ссылка уходит вместе с подтверждением заказа или заменой
+  // --- ссылка СБП: вопрос в окне, ссылка уходит вместе с подтверждением заказа или заменой.
+  // required — клиент сам выбрал СБП; иначе поле можно оставить пустым (подтвердить без ссылки или убрать её)
   const linkDialog = $('#link-dlg');
   let linkResolve = null;
-  function askLink(text, value, submitLabel) {
+  function askLink(text, value, submitLabel, required) {
     if (!linkDialog) return Promise.resolve(null);
     const form = $('#link-form');
     $('#link-text').textContent = text;
     $('#link-submit').textContent = submitLabel || 'Подтвердить заказ';
+    $('#link-label').textContent = required ? 'Ссылка из банка' : 'Ссылка из банка — необязательно';
+    form.elements.payment_link.required = Boolean(required);
     form.elements.payment_link.value = value;
     linkDialog.showModal();
     form.elements.payment_link.focus();
@@ -230,8 +236,9 @@
   if (linkDialog) {
     $('#link-form').addEventListener('submit', (event) => {
       event.preventDefault();
-      const value = event.target.elements.payment_link.value.trim();
-      if (!value) return;
+      const field = event.target.elements.payment_link;
+      const value = field.value.trim();
+      if (!value && field.required) return;
       const resolve = linkResolve;
       linkResolve = null;
       linkDialog.close();
@@ -240,8 +247,8 @@
     linkDialog.addEventListener('close', () => { linkResolve?.(null); linkResolve = null; });
     linkDialog.addEventListener('click', (event) => { if (event.target === linkDialog) linkDialog.close(); });
   }
-  async function postWithLink(url, text, value, submitLabel) {
-    const link = await askLink(text, value, submitLabel);
+  async function postWithLink(url, text, value, submitLabel, required) {
+    const link = await askLink(text, value, submitLabel, required);
     if (link === null) return;
     const form = document.createElement('form');
     form.method = 'post';

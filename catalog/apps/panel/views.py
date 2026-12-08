@@ -251,21 +251,34 @@ def rub_plain(value) -> str:
 
 
 def is_sbp(order) -> bool:
+    """Клиент сам выбрал СБП: такому заказу ссылка обязательна, остальным — по желанию."""
     return order.payment_method == Order.PaymentMethod.SBP
 
 
-def sbp_confirm_text(order) -> str:
+def link_confirm_text(order) -> str:
     """Что написать владельцу в окне подтверждения: на какую сумму создать ссылку в банке."""
     total = confirmation_total(order)
     amount = (f"К оплате — {rub_plain(total)}" if total is not None
               else "Сумму панель покажет после обновления курсов ЦБ")
-    return (f"Заказ №{order.number}, оплата по СБП. {amount}. Создайте в банке ссылку на эту сумму и вставьте её сюда: "
-            "заказ подтвердится, а клиент увидит кнопку «Оплатить по СБП» в «Моих заказах», в чате и в письме вместе со счётом.")
+    if is_sbp(order):
+        return (f"Заказ №{order.number}, оплата по СБП. {amount}. Создайте в банке ссылку на эту сумму и вставьте её сюда: "
+                "заказ подтвердится, а клиент увидит кнопку «Оплатить по СБП» в «Моих заказах», в чате и в письме вместе со счётом.")
+    return (f"Заказ №{order.number}, оплата по счёту. {amount}. Клиенту уйдёт счёт на почту. "
+            "Ссылку СБП указывать не обязательно: если вставите — рядом со счётом у клиента появится кнопка «Оплатить по СБП».")
 
 
-def sbp_relink_text(order) -> str:
-    return (f"Заказ №{order.number} на {rub_plain(order.total_amount or ZERO)}. Новая ссылка сразу заменит прежнюю "
-            "в «Моих заказах» и в чате. В уже отправленном письме останется старая.")
+def link_change_text(order) -> str:
+    total = rub_plain(order.total_amount or ZERO)
+    if order.payment_link:
+        text = (f"Заказ №{order.number} на {total}. Новая ссылка сразу заменит прежнюю "
+                "в «Моих заказах» и в чате. В уже отправленном письме останется старая.")
+        return text if is_sbp(order) else text + " Чтобы убрать ссылку, очистите поле."
+    return (f"Заказ №{order.number} на {total}, оплата по счёту. Вставьте ссылку из банка — у клиента в «Моих заказах» "
+            "и в чате появится кнопка «Оплатить по СБП». Письмо при этом не уходит: напишите клиенту сами.")
+
+
+def link_change_label(order) -> str:
+    return "Изменить ссылку СБП" if order.payment_link else "Добавить ссылку СБП"
 
 
 ORDER_ACTIONS = [
@@ -327,21 +340,22 @@ def deal_json(deal):
         sbp = is_sbp(deal.order)
         for target, label, text in ORDER_ACTIONS:
             if target in allowed_transitions(deal.order):
-                # СБП: подтверждение спрашивает ссылку из банка
-                ask_link = sbp and target == Order.Status.CONFIRMED
+                # подтверждение спрашивает ссылку СБП из банка: обязательна, только если клиент выбрал СБП
+                ask_link = target == Order.Status.CONFIRMED
                 actions.append({
                     "label": label, "danger": target == Order.Status.CANCELLED, "url": f"/orders/{deal.order_id}/to/{target}/",
-                    "confirm": sbp_confirm_text(deal.order) if ask_link else text.format(number=deal.order.number),
+                    "confirm": link_confirm_text(deal.order) if ask_link else text.format(number=deal.order.number),
                     # оплачен — сначала спрашиваем закупку
                     "ask_cost": target == Order.Status.PAID,
                     "cost": "" if deal.cost is None else str(deal.cost),
-                    "ask_link": ask_link, "link": "", "link_submit": "Подтвердить заказ",
+                    "ask_link": ask_link, "link": deal.order.payment_link if ask_link else "",
+                    "link_required": ask_link and sbp, "link_submit": "Подтвердить заказ",
                 })
-        if sbp and deal.order.status == Order.Status.CONFIRMED:
+        if deal.order.status == Order.Status.CONFIRMED:
             actions.append({
-                "label": "Изменить ссылку СБП", "url": f"/orders/{deal.order_id}/pay-link/",
-                "confirm": sbp_relink_text(deal.order), "ask_link": True, "link": deal.order.payment_link,
-                "link_submit": "Сохранить ссылку",
+                "label": link_change_label(deal.order), "url": f"/orders/{deal.order_id}/pay-link/",
+                "confirm": link_change_text(deal.order), "ask_link": True, "link": deal.order.payment_link,
+                "link_required": sbp, "link_submit": "Сохранить ссылку",
             })
     if deal.order_id and deal.order.status != Order.Status.PAID:
         actions.append({
@@ -626,12 +640,12 @@ def sales(request):
         order.can_confirm = Order.Status.CONFIRMED in allowed_transitions(order)
         order.can_pay = Order.Status.PAID in allowed_transitions(order)
         order.is_sbp = is_sbp(order)
-        if order.is_sbp and order.can_confirm:
-            order.link_text = sbp_confirm_text(order)
-        # ссылку можно заменить, пока заказ ждёт оплату
-        order.can_relink = order.is_sbp and order.status == Order.Status.CONFIRMED
+        if order.can_confirm:
+            order.link_text = link_confirm_text(order)
+        # ссылку можно добавить, заменить или убрать, пока заказ ждёт оплату
+        order.can_relink = order.status == Order.Status.CONFIRMED
         if order.can_relink:
-            order.link_text = sbp_relink_text(order)
+            order.link_text = link_change_text(order)
     tiles = []
     for value, title, hint in [
         (Order.Status.PENDING_CONFIRMATION, "Ждут подтверждения", "нужно подтвердить и выставить счёт"),
@@ -667,8 +681,9 @@ def order_status(request, pk, to):
                 messages.error(request, "Укажите закупку — во сколько обошёлся товар (0, если закупки не было)")
                 return redirect(safe_back(request, "/sales/"))
             cost = form.cleaned_data["cost"]
-        # СБП: ссылка из окна подтверждения; пустое поле — ошибка с понятным текстом, заказ не подтверждается
-        link = request.POST.get("payment_link", "") if to == Order.Status.CONFIRMED and is_sbp(order) else None
+        # Ссылка СБП из окна подтверждения. Пустое поле: заказ по счёту подтвердится без неё,
+        # заказ с оплатой по СБП — нет, владелец увидит понятный текст
+        link = request.POST.get("payment_link", "") if to == Order.Status.CONFIRMED else None
         try:
             change_status(order, to, actor=OrderStatusHistory.Actor.DIRECTOR, actor_user=request.user, payment_link=link)
             if cost is not None:
@@ -686,11 +701,18 @@ def order_status(request, pk, to):
 @panel_required
 @require_POST
 def order_pay_link(request, pk):
-    """Заменить ссылку СБП у подтверждённого заказа: истекла или вставили не ту."""
+    """Ссылка СБП у подтверждённого заказа: добавить, заменить (истекла или вставили не ту) или убрать."""
     order = get_object_or_404(Order, pk=pk)
+    had_link = bool(order.payment_link)
     try:
-        set_payment_link(order, request.POST.get("payment_link", ""))
-        messages.success(request, f"Заказ №{order.number}: ссылка на оплату обновлена — клиент видит новую")
+        order = set_payment_link(order, request.POST.get("payment_link", ""))
+        if not order.payment_link:
+            text = "ссылка на оплату убрана — клиент её больше не видит" if had_link else "ссылки на оплату нет"
+        elif had_link:
+            text = "ссылка на оплату обновлена — клиент видит новую"
+        else:
+            text = "ссылка на оплату добавлена — клиент видит кнопку «Оплатить по СБП»"
+        messages.success(request, f"Заказ №{order.number}: {text}")
     except TransitionError as error:
         messages.error(request, str(error))
     return redirect(safe_back(request, "/sales/"))

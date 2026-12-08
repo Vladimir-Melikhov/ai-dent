@@ -362,28 +362,58 @@ def clean_payment_link(raw) -> str:
     return link
 
 
+def sbp_chosen(order) -> bool:
+    """Клиент сам выбрал СБП — такому заказу ссылка обязательна; остальным её добавляют по желанию."""
+    return order.payment_method == Order.PaymentMethod.SBP
+
+
 def pay_link_available(order) -> bool:
-    """Одно правило для «Моих заказов», чата и перехода к оплате: ссылка видна, пока заказ ждёт оплату."""
-    return (order.payment_method == Order.PaymentMethod.SBP and bool(order.payment_link)
-            and order.status == S.CONFIRMED)
+    """Одно правило для «Моих заказов», чата, письма и перехода к оплате: ссылка видна, пока заказ ждёт оплату.
+    От способа оплаты не зависит: ссылку СБП можно дать и к заказу по счёту."""
+    return bool(order.payment_link) and order.status == S.CONFIRMED
 
 
 def pay_url(order) -> str:
-    # Адрес на сайте, а не в банке: клиент всегда попадает на актуальную ссылку, а после оплаты или отмены — никуда
+    # Через сайт, а не прямо в банк: ссылка в чате и «Моих заказах» остаётся одной, даже если владелец её заменит
     return reverse("orders:pay", args=[order.number], urlconf=settings.ROOT_URLCONF)
 
 
 @transaction.atomic
 def set_payment_link(order, raw) -> Order:
-    """Заменить ссылку у подтверждённого заказа (истекла или вставлена не та)."""
+    """Добавить, заменить или убрать ссылку у подтверждённого заказа.
+    Убрать (пустое значение) можно только там, где клиент не выбирал СБП."""
     order = Order.objects.select_for_update().get(pk=order.pk)
-    if order.payment_method != Order.PaymentMethod.SBP:
-        raise TransitionError(f"Заказ № {order.number}: способ оплаты — не СБП, ссылка не нужна")
     if order.status != S.CONFIRMED:
         raise TransitionError(f"Заказ № {order.number}: ссылку меняют только у подтверждённого неоплаченного заказа")
-    order.payment_link = clean_payment_link(raw)
+    link = (raw or "").strip()
+    if not link and sbp_chosen(order):
+        raise TransitionError(f"Заказ № {order.number}: клиент выбрал оплату по СБП — ссылку можно заменить, но не убрать")
+    order.payment_link = clean_payment_link(link) if link else ""
     order.save(update_fields=["payment_link", "updated_at"])
+    sync_pay_card(order)
     return order
+
+
+def sync_pay_card(order) -> None:
+    """Карточка «Заказ подтверждён» в чате: кнопка оплаты появляется и пропадает вместе со ссылкой в заказе."""
+    from apps.chat.models import Message
+
+    if not order.conversation_id:
+        return
+    card = Message.objects.filter(
+        conversation_id=order.conversation_id, event_type=Message.EventType.ORDER_CONFIRMED,
+        event_payload__number=order.number,
+    ).order_by("-pk").first()
+    if card is None:
+        return
+    payload = dict(card.event_payload or {})
+    if pay_link_available(order):
+        payload["pay_url"] = pay_url(order)
+    elif payload.get("pay_url") == pay_url(order):
+        del payload["pay_url"]
+    if payload != card.event_payload:
+        card.event_payload = payload
+        card.save(update_fields=["event_payload"])
 
 
 EVENT_TEXT = {
@@ -426,14 +456,13 @@ def _change_status(order_id, to_status, actor, actor_user, payment_link=None) ->
     if to_status == S.CONFIRMED:
         if not order.items.filter(kind=OrderItem.Kind.PRODUCT).exists():
             raise TransitionError(f"Заказ № {order.number}: в заказе нет товаров — его можно только отменить")
-        if order.payment_method == Order.PaymentMethod.SBP:
-            # Без ссылки клиенту нечем платить: её вставляют в окне подтверждения или заранее в заказе
-            if payment_link is not None:
-                order.payment_link = clean_payment_link(payment_link)
-            if not order.payment_link:
-                raise TransitionError(
-                    f"Заказ № {order.number}: оплата по СБП — вставьте ссылку на оплату из банка, без неё заказ не подтверждается"
-                )
+        # Ссылку СБП можно дать к любому заказу; обязательна она только там, где клиент сам выбрал СБП
+        if payment_link is not None and payment_link.strip():
+            order.payment_link = clean_payment_link(payment_link)
+        if sbp_chosen(order) and not order.payment_link:
+            raise TransitionError(
+                f"Заказ № {order.number}: оплата по СБП — вставьте ссылку на оплату из банка, без неё заказ не подтверждается"
+            )
         recalc_foreign_items(order, timezone.localdate(now))
         order.confirmed_at = now
         order.payment_status = Order.PaymentStatus.AWAITING
@@ -459,7 +488,7 @@ def _change_status(order_id, to_status, actor, actor_user, payment_link=None) ->
 def change_status(order, to_status, actor=OrderStatusHistory.Actor.MANAGER, actor_user=None, payment_link=None) -> Order:
     """Единственный путь смены статуса. Сбой PDF откатывает подтверждение целиком.
 
-    payment_link — ссылка СБП из окна подтверждения; None — берётся уже сохранённая в заказе.
+    payment_link — ссылка СБП из окна подтверждения; пусто или None — остаётся та, что уже есть в заказе.
     """
     try:
         return _change_status(order.pk, to_status, actor, actor_user, payment_link)

@@ -29,20 +29,15 @@
         <td class="nowrap">{% if o.has_pdf %}<a href="/docs/invoice/{{ o.number }}.pdf" target="_blank" rel="noopener" title="Открыть счёт (PDF)"><b>№{{ o.number }}</b></a>{% else %}<b>№{{ o.number }}</b>{% endif %}</td>
         <td class="nowrap">{{ o.created_at|date:"d.m.Y H:i" }}</td>
         <td>{{ o.company_name|default:o.buyer_name|default:o.contact_name|default:"—" }}{% if o.contact_phone %}<br><a class="phone" href="tel:{{ o.contact_phone }}">{{ o.contact_phone }}</a>{% endif %}</td>
-        <td class="nowrap"><span class="pill st-{{ o.status }}">{{ o.get_status_display }}</span>{% if o.is_sbp %} <span class="tag" title="Клиент выбрал оплату по СБП">СБП</span>{% endif %}{% if o.wait_days is not None %} <span class="wait{% if o.wait_days >= 7 %} stale{% endif %}">{{ o.wait_days }} дн.</span>{% endif %}</td>
+        <td class="nowrap"><span class="pill st-{{ o.status }}">{{ o.get_status_display }}</span>{% if o.is_sbp %} <span class="tag" title="Клиент выбрал оплату по СБП">СБП</span>{% elif o.payment_link %} <span class="tag" title="Заказ по счёту, к нему добавлена ссылка СБП">+ СБП</span>{% endif %}{% if o.wait_days is not None %} <span class="wait{% if o.wait_days >= 7 %} stale{% endif %}">{{ o.wait_days }} дн.</span>{% endif %}</td>
         <td class="r nowrap amt">{{ o.total_amount|default_if_none:0|rub }}{% if o.profit is not None %}<br><span class="wait">прибыль {{ o.profit|rub }}</span>{% endif %}</td>
         <td class="r nowrap">
           {% if o.has_pdf %}<a class="btn sm ghost" href="/docs/invoice/{{ o.number }}.pdf" target="_blank" rel="noopener">Счёт PDF</a>{% endif %}
-          {% if o.can_relink %}<button type="button" class="btn sm ghost" data-ask-link data-url="/orders/{{ o.pk }}/pay-link/" data-value="{{ o.payment_link }}" data-submit="Сохранить ссылку" data-text="{{ o.link_text }}">Ссылка СБП</button>{% endif %}
+          {% if o.can_relink %}<button type="button" class="btn sm ghost" data-ask-link{% if o.is_sbp %} data-required="1"{% endif %} data-url="/orders/{{ o.pk }}/pay-link/" data-value="{{ o.payment_link }}" data-submit="Сохранить ссылку" data-text="{{ o.link_text }}">Ссылка СБП</button>{% endif %}
           {% if o.can_pay %}
           <button type="button" class="btn sm primary" data-ask-cost data-url="/orders/{{ o.pk }}/to/paid/" data-text="Заказ №{{ o.number }} на {{ o.total_amount|rub }}: во сколько вам обошёлся этот товар? Клиент увидит оплату в чате.">Оплата пришла</button>
-          {% elif o.can_confirm and o.is_sbp %}
-          <button type="button" class="btn sm ghost" data-ask-link data-url="/orders/{{ o.pk }}/to/confirmed/" data-value="" data-submit="Подтвердить заказ" data-text="{{ o.link_text }}">Подтвердить</button>
           {% elif o.can_confirm %}
-          <form method="post" action="/orders/{{ o.pk }}/to/confirmed/" class="inline" data-confirm="Подтвердить заказ №{{ o.number }}? Клиенту уйдёт счёт на почту.">
-            {% csrf_token %}<input type="hidden" name="back" value="{{ request.get_full_path }}">
-            <button class="btn sm ghost">Подтвердить</button>
-          </form>
+          <button type="button" class="btn sm ghost" data-ask-link{% if o.is_sbp %} data-required="1"{% endif %} data-url="/orders/{{ o.pk }}/to/confirmed/" data-value="{{ o.payment_link }}" data-submit="Подтвердить заказ" data-text="{{ o.link_text }}">Подтвердить</button>
           {% elif o.status == "paid" and o.cost is None %}<span class="nocost">нет закупки</span>
           {% endif %}
         </td>
@@ -55,5 +50,5 @@
 {% include "panel/_cost_dialog.html" %}
 {% include "panel/_link_dialog.html" %}
 <p class="hint">Оплата по счёту и по СБП на сайте не видна: когда деньги пришли на счёт, нажмите «Оплата пришла»: панель спросит закупку, заказ уйдёт в выручку, а клиент увидит оплату в чате.</p>
-<p class="hint">Заказ с пометкой «СБП»: при подтверждении панель покажет сумму к оплате и попросит ссылку из банка. Клиент увидит её рядом со счётом; заменить ссылку можно кнопкой «Ссылка СБП», пока заказ не оплачен.</p>
+<p class="hint">При подтверждении панель покажет сумму к оплате и поле для ссылки СБП из банка. У заказа с пометкой «СБП» ссылка обязательна, у остальных — по желанию. Клиент увидит кнопку «Оплатить по СБП» рядом со счётом; добавить, заменить или убрать ссылку можно кнопкой «Ссылка СБП», пока заказ не оплачен.</p>
 {% endblock %}

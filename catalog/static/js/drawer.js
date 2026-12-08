@@ -168,9 +168,11 @@ function getCookie(name) {
         </div>
         <div class="drawer-order__row drawer-order__meta">
           <span>${o.items_count} товар(ов)</span>
-          ${o.invoice_url ? `<a class="drawer-order__invoice" href="${o.invoice_url}" target="_blank" rel="noopener">Скачать счёт</a>` : ""}
+          <span class="drawer-order__links">
+            ${o.invoice_url ? `<a class="drawer-order__invoice" href="${o.invoice_url}" target="_blank" rel="noopener">Скачать счёт</a>` : ""}
+            ${o.pay_url ? `<a class="drawer-order__pay" href="${o.pay_url}" target="_blank" rel="noopener">Оплатить по СБП</a>` : ""}
+          </span>
         </div>
-        ${o.pay_url ? `<a class="drawer-order__pay" href="${o.pay_url}" target="_blank" rel="noopener">Оплатить по СБП<span aria-hidden="true">→</span></a>` : ""}
       </div>`).join("");
   }
 

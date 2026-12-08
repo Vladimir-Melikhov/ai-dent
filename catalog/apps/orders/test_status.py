@@ -635,7 +635,7 @@ def test_checkout_accepts_sbp_and_rejects_card(client, products, django_capture_
 def test_sbp_order_is_not_confirmed_without_link(sbp_order):
     with pytest.raises(TransitionError, match="вставьте ссылку"):
         change_status(sbp_order, S.CONFIRMED)
-    with pytest.raises(TransitionError, match="Вставьте ссылку"):
+    with pytest.raises(TransitionError, match="вставьте ссылку"):
         change_status(sbp_order, S.CONFIRMED, payment_link="   ")
     sbp_order.refresh_from_db()
     assert sbp_order.status == S.PENDING_CONFIRMATION and not Invoice.objects.exists()
@@ -699,15 +699,61 @@ def test_sbp_link_is_private_and_disappears_after_payment(client, sbp_order, dja
     assert client.get("/cart/orders/").json()["items"][0]["pay_url"] is None
 
 
-def test_invoice_order_has_no_pay_link(client, order, django_capture_on_commit_callbacks):
-    """Оплата по счёту — как раньше: ссылку не спрашивают и не показывают, даже если её передали."""
+def test_invoice_order_is_confirmed_without_link(client, dialog, order, django_capture_on_commit_callbacks):
+    """Оплата по счёту — как раньше: ссылка не обязательна, без неё кнопки оплаты у клиента нет."""
+    mail.outbox.clear()
+    with django_capture_on_commit_callbacks(execute=True):
+        change_status(order, S.CONFIRMED, payment_link="  ")
+    order.refresh_from_db()
+    assert order.status == S.CONFIRMED and order.payment_link == "" and order.invoice
+    assert client.get(f"/cart/pay/{order.number}/").status_code == 404
+    card = Message.objects.get(conversation=order.conversation, event_type="order_confirmed")
+    assert "pay_url" not in card.event_payload
+    assert all("Оплатить по СБП" not in message.body for message in mail.outbox)
+
+
+def test_invoice_order_gets_sbp_link_on_confirmation(client, dialog, order, django_capture_on_commit_callbacks):
+    """Ссылку СБП можно дать к любому заказу: клиент выбрал счёт, а получил и счёт, и кнопку оплаты."""
+    pay = f"/cart/pay/{order.number}/"
+    mail.outbox.clear()
+    with pytest.raises(TransitionError, match="https://"):
+        change_status(order, S.CONFIRMED, payment_link="http://qr.nspk.ru/x")  # кривая ссылка не проходит молча
     with django_capture_on_commit_callbacks(execute=True):
         change_status(order, S.CONFIRMED, payment_link=SBP_LINK)
     order.refresh_from_db()
-    assert order.status == S.CONFIRMED and order.payment_link == ""
-    assert client.get(f"/cart/pay/{order.number}/").status_code == 404
-    with pytest.raises(TransitionError, match="не СБП"):
-        set_payment_link(order, SBP_LINK)
+    assert order.status == S.CONFIRMED and order.payment_method == "invoice" and order.payment_link == SBP_LINK
+    assert client.get(pay)["Location"] == SBP_LINK
+    card = Message.objects.get(conversation=order.conversation, event_type="order_confirmed")
+    assert card.event_payload["pay_url"] == pay
+    internal, personal = mail.outbox
+    assert f"Оплатить по СБП: {SBP_LINK}" in personal.body and personal.attachments
+
+
+def test_sbp_link_is_added_to_confirmed_invoice_order_and_removed(client, dialog, order,
+                                                                  django_capture_on_commit_callbacks):
+    """К подтверждённому заказу по счёту ссылку добавляют позже и убирают — карточка в чате идёт следом."""
+    pay = f"/cart/pay/{order.number}/"
+    with django_capture_on_commit_callbacks(execute=True):
+        change_status(order, S.CONFIRMED)
+    card = Message.objects.get(conversation=order.conversation, event_type="order_confirmed")
+
+    set_payment_link(order, SBP_LINK)
+    card.refresh_from_db()
+    assert client.get(pay)["Location"] == SBP_LINK and card.event_payload["pay_url"] == pay
+    assert card.event_payload["invoice_url"] == f"/cart/invoice/{order.number}/"  # остальное в карточке на месте
+
+    set_payment_link(order, "  ")
+    card.refresh_from_db()
+    assert Order.objects.get(pk=order.pk).payment_link == "" and "pay_url" not in card.event_payload
+    assert client.get(pay).status_code == 404
+
+
+def test_sbp_link_of_sbp_order_cannot_be_removed(sbp_order, django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        change_status(sbp_order, S.CONFIRMED, payment_link=SBP_LINK)
+    with pytest.raises(TransitionError, match="не убрать"):
+        set_payment_link(sbp_order, "")
+    assert Order.objects.get(pk=sbp_order.pk).payment_link == SBP_LINK
 
 
 def test_sbp_link_can_be_replaced_until_paid(client, sbp_order, django_capture_on_commit_callbacks):
@@ -765,5 +811,32 @@ def test_admin_confirms_sbp_order_with_link_from_order_page(admin_client, sbp_or
     assert sbp_order.status == S.CONFIRMED and sbp_order.payment_link == SBP_LINK
 
 
-def test_admin_hides_link_field_for_invoice_orders(admin_client, order):
-    assert "payment_link" not in form_data(admin_client, f"/admin/orders/order/{order.pk}/change/")
+def test_admin_offers_optional_link_for_invoice_orders(admin_client, dialog, order,
+                                                       django_capture_on_commit_callbacks):
+    url = f"/admin/orders/order/{order.pk}/change/"
+    data = form_data(admin_client, url)
+    assert data["payment_link"] == "" and "Необязательно" in admin_client.get(url).content.decode()
+
+    data["_status_confirmed"] = "Подтвердить"  # без ссылки заказ по счёту подтверждается, как раньше
+    with django_capture_on_commit_callbacks(execute=True):
+        assert admin_client.post(url, data).status_code == 302
+    order.refresh_from_db()
+    assert order.status == S.CONFIRMED and order.payment_link == ""
+
+    # ссылку добавили уже после подтверждения: кнопка оплаты появилась и в карточке заказа в чате
+    data = form_data(admin_client, url)
+    data["payment_link"] = SBP_LINK
+    assert admin_client.post(url, data).status_code == 302
+    order.refresh_from_db()
+    card = Message.objects.get(conversation=order.conversation, event_type="order_confirmed")
+    assert order.payment_link == SBP_LINK and card.event_payload["pay_url"] == f"/cart/pay/{order.number}/"
+
+
+def test_admin_keeps_link_of_confirmed_sbp_order(admin_client, sbp_order, django_capture_on_commit_callbacks):
+    with django_capture_on_commit_callbacks(execute=True):
+        change_status(sbp_order, S.CONFIRMED, payment_link=SBP_LINK)
+    url = f"/admin/orders/order/{sbp_order.pk}/change/"
+    data = form_data(admin_client, url)
+    data["payment_link"] = ""
+    assert "заменить, но не убрать" in admin_client.post(url, data).content.decode()
+    assert Order.objects.get(pk=sbp_order.pk).payment_link == SBP_LINK

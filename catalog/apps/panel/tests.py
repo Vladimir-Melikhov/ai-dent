@@ -1317,18 +1317,22 @@ def sbp_order(settings, tmp_path, microscope):
 def test_sales_asks_sbp_link_on_confirmation(client, sbp_order):
     page = client.get("/sales/").content.decode()
     assert 'title="Клиент выбрал оплату по СБП"' in page
-    assert f'data-ask-link data-url="/orders/{sbp_order.pk}/to/confirmed/"' in page
+    assert f'data-ask-link data-required="1" data-url="/orders/{sbp_order.pk}/to/confirmed/"' in page
     assert "К оплате — 500\u00a0₽" in page and 'id="link-dlg"' in page
-    # обычный заказ подтверждается, как раньше, без окна со ссылкой
+    # заказ по счёту: то же окно, но ссылка не обязательна
     plain = make_order(number="S2")
     page = client.get("/sales/").content.decode()
-    assert f'action="/orders/{plain.pk}/to/confirmed/"' in page
+    assert f'data-ask-link data-url="/orders/{plain.pk}/to/confirmed/"' in page
+    assert "Ссылку СБП указывать не обязательно" in page
 
 
 def test_sbp_order_needs_link_to_confirm_from_panel(client, sbp_order):
     response = client.post(f"/orders/{sbp_order.pk}/to/confirmed/", {"back": "/sales/"}, follow=True)
     sbp_order.refresh_from_db()
-    assert sbp_order.status == "pending_confirmation" and "Вставьте ссылку" in response.content.decode()
+    assert sbp_order.status == "pending_confirmation" and "вставьте ссылку на оплату из банка" in response.content.decode()
+    response = client.post(f"/orders/{sbp_order.pk}/to/confirmed/", {"payment_link": "  "}, follow=True)
+    sbp_order.refresh_from_db()
+    assert sbp_order.status == "pending_confirmation" and "вставьте ссылку на оплату из банка" in response.content.decode()
 
     response = client.post(f"/orders/{sbp_order.pk}/to/confirmed/", {"payment_link": "http://bank.example/pay"}, follow=True)
     sbp_order.refresh_from_db()
@@ -1360,8 +1364,68 @@ def test_deal_card_of_sbp_order_asks_link(client, sbp_order):
     assert confirm["ask_link"] and "К оплате — 500\u00a0₽" in confirm["confirm"]
     client.post(f"/orders/{sbp_order.pk}/to/confirmed/", {"payment_link": SBP_LINK})
     deal.refresh_from_db()
+    assert confirm["link_required"]
     relink = next(a for a in views.deal_json(deal)["actions"] if a["label"] == "Изменить ссылку СБП")
     assert relink["ask_link"] and relink["link"] == SBP_LINK and relink["url"] == f"/orders/{sbp_order.pk}/pay-link/"
+    assert relink["link_required"]
+
+
+@pytest.fixture
+def invoice_order(settings, tmp_path, microscope):
+    from apps.orders.models import OrderItem
+
+    settings.MEDIA_ROOT = tmp_path
+    order = make_order(number="INV-1", total_amount=Decimal("500"))
+    OrderItem.objects.create(order=order, product=microscope, product_name="Лупа", unit_price=500, line_total=500)
+    return order
+
+
+def test_invoice_order_is_confirmed_from_panel_without_link(client, invoice_order):
+    """Клиент выбрал счёт: пустое поле ссылки подтверждению не мешает."""
+    response = client.post(f"/orders/{invoice_order.pk}/to/confirmed/", {"payment_link": ""})
+    invoice_order.refresh_from_db()
+    assert response.status_code == 302 and invoice_order.status == "confirmed" and invoice_order.payment_link == ""
+    page = client.get("/sales/").content.decode()
+    assert f'data-ask-link data-url="/orders/{invoice_order.pk}/pay-link/"' in page and "+ СБП" not in page
+
+
+def test_invoice_order_takes_sbp_link_from_panel(client, invoice_order):
+    """Ссылку СБП можно дать и к заказу по счёту: при подтверждении, позже — и убрать."""
+    bad = client.post(f"/orders/{invoice_order.pk}/to/confirmed/", {"payment_link": "http://bank.example/pay"}, follow=True)
+    invoice_order.refresh_from_db()
+    assert invoice_order.status == "pending_confirmation" and "скопируйте её из банка целиком" in bad.content.decode()
+
+    client.post(f"/orders/{invoice_order.pk}/to/confirmed/", {"payment_link": SBP_LINK})
+    invoice_order.refresh_from_db()
+    assert invoice_order.status == "confirmed" and invoice_order.payment_link == SBP_LINK
+    page = client.get("/sales/").content.decode()
+    assert "+ СБП" in page and "Чтобы убрать ссылку, очистите поле" in page
+
+    response = client.post(f"/orders/{invoice_order.pk}/pay-link/", {"payment_link": ""}, follow=True)
+    invoice_order.refresh_from_db()
+    assert invoice_order.payment_link == "" and "ссылка на оплату убрана" in response.content.decode()
+
+    response = client.post(f"/orders/{invoice_order.pk}/pay-link/", {"payment_link": SBP_LINK}, follow=True)
+    invoice_order.refresh_from_db()
+    assert invoice_order.payment_link == SBP_LINK and "ссылка на оплату добавлена" in response.content.decode()
+
+
+def test_sbp_order_link_is_not_removed_from_panel(client, sbp_order):
+    client.post(f"/orders/{sbp_order.pk}/to/confirmed/", {"payment_link": SBP_LINK})
+    response = client.post(f"/orders/{sbp_order.pk}/pay-link/", {"payment_link": ""}, follow=True)
+    sbp_order.refresh_from_db()
+    assert sbp_order.payment_link == SBP_LINK and "не убрать" in response.content.decode()
+
+
+def test_deal_card_of_invoice_order_offers_optional_link(client, invoice_order):
+    client.get("/deals/")
+    deal = Deal.objects.get(order=invoice_order)
+    confirm = next(a for a in views.deal_json(deal)["actions"] if a["label"] == "Подтвердить заказ")
+    assert confirm["ask_link"] and not confirm["link_required"] and "не обязательно" in confirm["confirm"]
+    client.post(f"/orders/{invoice_order.pk}/to/confirmed/", {"payment_link": ""})
+    deal.refresh_from_db()
+    add = next(a for a in views.deal_json(deal)["actions"] if a["label"] == "Добавить ссылку СБП")
+    assert add["ask_link"] and not add["link_required"] and add["link"] == ""
 
 
 def test_pay_link_requires_login(sbp_order):

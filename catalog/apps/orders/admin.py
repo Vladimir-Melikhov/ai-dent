@@ -13,7 +13,7 @@ from django.utils.html import format_html
 from .models import MAX_ITEM_QUANTITY, CartItem, Invoice, Order, OrderChange, OrderItem, OrderStatusHistory, Payment
 from .services import (
     InvoiceError, OrderEditError, TransitionError, allowed_transitions, change_status, clean_payment_link,
-    describe_change, edit_order_items, invoice_available, invoice_url, rub_text,
+    describe_change, edit_order_items, invoice_available, invoice_url, rub_text, sbp_chosen, sync_pay_card,
 )
 from .notifications import send_invoice_emails
 from .views import MAX_REQUISITES_LENGTH
@@ -147,6 +147,12 @@ class OrderAdminForm(forms.ModelForm):
         if self.instance.pk:
             delivery = self.instance.items.filter(kind=OrderItem.Kind.DELIVERY).first()
             self.fields["delivery_price"].initial = delivery.unit_price if delivery else None
+        # Ссылку СБП можно дать к любому заказу; подсказка в модели написана для заказа, где клиент выбрал СБП
+        if "payment_link" in self.fields and not sbp_chosen(self.instance):
+            self.fields["payment_link"].help_text = (
+                "Необязательно. Клиент выбрал оплату по счёту; если вставить ссылку из банка, "
+                "рядом со счётом у него появится кнопка «Оплатить по СБП»."
+            )
 
     def clean_requisites(self):
         return self.cleaned_data["requisites"].strip() or None
@@ -154,6 +160,9 @@ class OrderAdminForm(forms.ModelForm):
     def clean_payment_link(self):
         link = (self.cleaned_data.get("payment_link") or "").strip()
         if not link:
+            # у подтверждённого заказа с оплатой по СБП ссылку меняют, но не убирают: клиенту нечем будет платить
+            if sbp_chosen(self.instance) and self.instance.status == S.CONFIRMED:
+                raise forms.ValidationError("Клиент выбрал оплату по СБП — ссылку можно заменить, но не убрать")
             return ""
         try:
             return clean_payment_link(link)
@@ -192,8 +201,8 @@ class OrderAdmin(ModelAdmin):
 
     def get_fieldsets(self, request, obj=None):
         delivery = ["delivery_price"] if editable(obj) else ["delivery_line"]
-        # Ссылку на оплату вставляют только в заказ с оплатой по СБП: до подтверждения или чтобы заменить
-        link = ["payment_link"] if obj is not None and obj.payment_method == Order.PaymentMethod.SBP else []
+        # Ссылку СБП можно дать к любому заказу; обязательна она там, где клиент сам выбрал СБП
+        link = ["payment_link"] if obj is not None else []
         return [
             ("Заказ", {"fields": ["number", "status", "created_by", "conversation_link", "created_at",
                                   "confirmed_at", "paid_at", "payment_method", *link, "payment_status",
@@ -252,6 +261,11 @@ class OrderAdmin(ModelAdmin):
             formset.new_objects, formset.changed_objects, formset.deleted_objects = [], [], []
             return
         formset.save()
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if "payment_link" in form.changed_data:
+            sync_pay_card(obj)  # кнопка оплаты в карточке заказа в чате — вместе со ссылкой
 
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)

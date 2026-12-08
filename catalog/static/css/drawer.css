@@ -581,25 +581,31 @@
     color: #1e252f;
   }
 
-  /* Ссылка на оплату по СБП — под счётом, пока заказ не оплачен */
-  .drawer-order__pay {
-    display: flex;
+  /* Счёт и оплата по СБП — в одной строке, справа */
+  .drawer-order__links {
+    display: inline-flex;
     align-items: center;
-    justify-content: space-between;
-    margin-top: 10px;
-    padding: 11px 16px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px 12px;
+  }
+
+  /* Оплата по СБП — небольшая «таблетка» рядом со счётом, пока заказ не оплачен */
+  .drawer-order__pay {
+    padding: 4px 10px;
     border-radius: 999px;
     background: #15191f;
     color: #fff;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
     text-decoration: none;
-    transition: background .2s ease, transform .2s ease;
+    transition: background .2s ease;
   }
 
   .drawer-order__pay:hover {
-    background: #272d35;
-    transform: translateY(-1px);
+    background: #303741;
   }
 
 
