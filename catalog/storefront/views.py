@@ -59,6 +59,7 @@ def contacts(request):
         "contact_phone_href": "".join(ch for ch in phone if ch.isdigit() or ch == "+"),
         "contact_email": settings.CONTACT_EMAIL,
         "contact_telegram": settings.CONTACT_TELEGRAM,
+        "contact_instagram": settings.CONTACT_INSTAGRAM,
     })
 
 

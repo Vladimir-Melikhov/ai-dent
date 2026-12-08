@@ -357,11 +357,13 @@
     .product-page__tooth { opacity: .35; }
   }
 
+  /* Ряд карточек: сколько карточек показано, на столько равных колонок он и делится */
   .contact-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
     gap: 12px;
-    margin: 0 0 24px;
+    margin: 0 0 12px;
   }
   .contact-card {
     display: block;
@@ -405,8 +407,11 @@
     font-weight: 700;
     color: #11151b;
   }
+  @media (max-width: 800px) {
+    .contact-grid--links { grid-auto-flow: row; }
+  }
   @media (max-width: 640px) {
-    .contact-grid { grid-template-columns: 1fr; }
+    .contact-grid { grid-auto-flow: row; }
     .contact-card { padding: 20px 18px; }
   }
 </style>
@@ -438,9 +443,15 @@
     <a class="contact-card" href="tel:{{ contact_phone_href }}">
       <div class="contact-card__label">Телефон</div>
       <div class="contact-card__value">{{ contact_phone }}</div>
-      <p class="contact-card__note"><strong>Работаем 24/7</strong></p>
     </a>
     {% endif %}
+    <div class="contact-card">
+      <div class="contact-card__label">Режим работы</div>
+      <div class="contact-card__value">24/7</div>
+    </div>
+  </div>
+
+  <div class="contact-grid contact-grid--links">
     {% if contact_email %}
     <a class="contact-card" href="mailto:{{ contact_email }}">
       <div class="contact-card__label">Почта</div>
@@ -453,23 +464,13 @@
       <div class="contact-card__value">@{{ contact_telegram }}</div>
     </a>
     {% endif %}
-    <div class="contact-card">
-      <div class="contact-card__label">Адрес</div>
-      <div class="contact-card__value">Московская обл., г. Реутов</div>
-    </div>
+    {% if contact_instagram %}
+    <a class="contact-card" href="https://www.instagram.com/{{ contact_instagram }}/" target="_blank" rel="noopener">
+      <div class="contact-card__label">Instagram</div>
+      <div class="contact-card__value">@{{ contact_instagram }}</div>
+    </a>
+    {% endif %}
   </div>
-
-  <section class="info-req">
-    <h2 class="info-req__title">Реквизиты</h2>
-    <dl>
-      <dt>Продавец</dt>
-      <dd>ИП Мелихов Владимир Семёнович</dd>
-      <dt>ИНН</dt>
-      <dd>616808573750</dd>
-      <dt>ОГРНИП</dt>
-      <dd>326508100167700</dd>
-    </dl>
-  </section>
 
   <div class="info-cta">
     <a href="{% url 'storefront:catalog' %}">
