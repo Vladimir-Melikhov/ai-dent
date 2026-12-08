@@ -1,0 +1,11 @@
+{# Ссылка на оплату по СБП: владелец создаёт её в банке и вставляет при подтверждении заказа #}
+<dialog id="link-dlg" class="dlg narrow">
+  <form method="post" id="link-form" class="dlg-form">
+    <div class="dlg-head"><h2>Ссылка на оплату по СБП</h2><button type="button" class="round sm" data-close aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+    <p class="muted" id="link-text"></p>
+    <label class="fld"><span>Ссылка из банка</span>
+      <input name="payment_link" type="url" inputmode="url" required maxlength="500" placeholder="https://qr.nspk.ru/…" autocomplete="off" spellcheck="false"></label>
+    <p class="hint">Ссылка должна начинаться с https://. Клиент видит её, пока заказ не оплачен и не отменён.</p>
+    <div class="dlg-foot"><button type="button" class="btn ghost" data-close>Отмена</button><button class="btn primary" id="link-submit">Подтвердить заказ</button></div>
+  </form>
+</dialog>

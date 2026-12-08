@@ -170,6 +170,7 @@ function getCookie(name) {
           <span>${o.items_count} товар(ов)</span>
           ${o.invoice_url ? `<a class="drawer-order__invoice" href="${o.invoice_url}" target="_blank" rel="noopener">Скачать счёт</a>` : ""}
         </div>
+        ${o.pay_url ? `<a class="drawer-order__pay" href="${o.pay_url}" target="_blank" rel="noopener">Оплатить по СБП<span aria-hidden="true">→</span></a>` : ""}
       </div>`).join("");
   }
 

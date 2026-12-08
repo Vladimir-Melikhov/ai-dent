@@ -1072,6 +1072,50 @@
     outline-offset: 2px;
   }
   
+  /* Способ оплаты в форме заказа: те же «таблетки», что у типа покупателя */
+  .chat-order__pay {
+    display: grid;
+    gap: 6px;
+  }
+
+  .chat-order__pay-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted, #6b7682);
+  }
+
+  /* Карта ещё не подключена: видна, но не выбирается */
+  .chat-order__soon {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border: 1px dashed var(--border-strong);
+    border-radius: var(--radius-pill);
+    font-size: 13px;
+    color: var(--muted, #6b7682);
+    cursor: default;
+  }
+
+  .chat-order__soon em {
+    padding: 1px 7px;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: #fff;
+    font-size: 10px;
+    font-style: normal;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+  }
+
+  .chat-order__pay-note {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--muted, #6b7682);
+  }
+
   /* ============================================================
      ГЛАВНАЯ: чат на первом экране
      ============================================================ */

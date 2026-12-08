@@ -48,6 +48,8 @@ class Order(models.Model):
 
     class PaymentMethod(models.TextChoices):
         INVOICE = "invoice", "Счёт"
+        SBP = "sbp", "СБП"
+        # оплата картой на сайте — пока выключена (ENABLED_PAYMENT_METHODS)
         ONLINE = "online", "Онлайн"
 
     class PaymentStatus(models.TextChoices):
@@ -99,6 +101,11 @@ class Order(models.Model):
     )
     payment_status = models.CharField(
         max_length=20, choices=PaymentStatus.choices, default=PaymentStatus.NONE, verbose_name="Статус оплаты"
+    )
+    # Ссылку владелец создаёт в своём банке и вставляет при подтверждении заказа с оплатой по СБП
+    payment_link = models.CharField(
+        max_length=500, blank=True, default="", verbose_name="Ссылка на оплату по СБП",
+        help_text="Создайте ссылку в своём банке и вставьте сюда: без неё заказ с оплатой по СБП не подтверждается.",
     )
     total_amount = models.DecimalField(
         max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Итоговая сумма"

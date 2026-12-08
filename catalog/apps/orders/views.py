@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
-from django.http import JsonResponse, FileResponse, Http404
+from django.http import JsonResponse, FileResponse, Http404, HttpResponseRedirect
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -14,7 +14,7 @@ from apps.catalog.models import Product
 from .models import MAX_ITEM_QUANTITY, CartItem, Order, OrderStatusHistory
 from .services import (
     CartChanged, CartInvalid, cart_item_allowed, cart_lines, cart_total, cart_version, create_order_from_cart,
-    has_foreign_currency, invoice_available, invoice_path, valid_inn,
+    has_foreign_currency, invoice_available, invoice_path, pay_link_available, valid_inn,
 )
 from .emails import send_order_email
 from .telegram import send_order_telegram
@@ -22,8 +22,9 @@ from .telegram import send_order_telegram
 logger = logging.getLogger(__name__)
 
 MAX_REQUISITES_LENGTH = 1000
-# Онлайн-оплата пока выключена: включить здесь и в checkout.html после интеграции провайдера (+ касса 54-ФЗ)
-ENABLED_PAYMENT_METHODS = {Order.PaymentMethod.INVOICE}
+# По счёту и по СБП (ссылку владелец вставляет при подтверждении). Оплата картой пока выключена:
+# включить здесь, в checkout.html и в форме заказа в чате после интеграции провайдера (+ касса 54-ФЗ)
+ENABLED_PAYMENT_METHODS = {Order.PaymentMethod.INVOICE, Order.PaymentMethod.SBP}
 
 
 def _bad_request(message):
@@ -257,6 +258,8 @@ def orders_list(request):
             "total": float(o.total_amount) if o.total_amount is not None else 0.0,
             "items_count": o.items.count(),
             "invoice_url": reverse("orders:invoice_download", args=[o.number]) if has_invoice else None,
+            # Кнопка «Оплатить по СБП» — пока заказ подтверждён и не оплачен
+            "pay_url": reverse("orders:pay", args=[o.number]) if pay_link_available(o) else None,
         })
     return JsonResponse({"items": result})
 
@@ -281,6 +284,14 @@ def invoice_download(request, number):
         as_attachment=True,
         filename=f"schet-{number}.pdf",
     )
+
+
+def pay(request, number):
+    """Переход к оплате по СБП: ведёт владельца заказа на ссылку из банка, пока заказ ждёт оплату."""
+    order = Order.objects.filter(number=number).first()
+    if not order or not _is_order_owner(request, order) or not pay_link_available(order):
+        raise Http404("Ссылка на оплату не найдена")
+    return HttpResponseRedirect(order.payment_link)
 
 
 # --- заказ из чата: данные покупателя идут в Django и в модель не попадают
@@ -353,9 +364,13 @@ def _chat_order_data(data: dict) -> dict:
         raise FormError("Укажите город доставки")
     if data.get("consent") is not True:
         raise FormError("Подтвердите согласие на обработку персональных данных")
+    # Способ оплаты — любой включённый для любого покупателя; форма без этого поля — по счёту
+    payment_method = data.get("payment_method", Order.PaymentMethod.INVOICE)
+    if payment_method not in ENABLED_PAYMENT_METHODS:
+        raise FormError("Выберите способ оплаты: по счёту или по СБП")
     return {
         **values, "buyer_type": buyer_type, "contact_phone": phone, "pd_consent_at": timezone.now(),
-        "payment_method": Order.PaymentMethod.INVOICE,
+        "payment_method": payment_method,
     }
 
 

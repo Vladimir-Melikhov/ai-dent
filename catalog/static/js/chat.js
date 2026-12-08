@@ -178,7 +178,7 @@ if (root) {
     el.className = "chat-event";
     if (number) el.dataset.order = number;
     el.innerHTML = number
-      ? `<strong>Заказ № ${escapeHTML(number)} оформлен.</strong> Менеджер свяжется с вами для подтверждения, счёт придёт после него.`
+      ? `<strong>Заказ № ${escapeHTML(number)} оформлен.</strong> Менеджер свяжется с вами для подтверждения — после него появятся счёт и ссылка на оплату, если вы выбрали СБП.`
       : "<strong>Заказ оформлен.</strong>";
     return el;
   }
@@ -208,6 +208,15 @@ if (root) {
       <input class="chat-form__input" name="delivery_city" placeholder="Город доставки" aria-label="Город доставки">
       <input class="chat-form__input" name="delivery_address" placeholder="Адрес доставки (по желанию)" aria-label="Адрес доставки">
       <textarea class="chat-form__input" name="comment" rows="2" placeholder="Комментарий (по желанию)" aria-label="Комментарий"></textarea>
+      <div class="chat-order__pay">
+        <span class="chat-order__pay-title">Оплата</span>
+        <div class="chat-order__types" role="radiogroup" aria-label="Способ оплаты">
+          <label><input type="radio" name="payment_method" value="invoice" checked> По счёту</label>
+          <label><input type="radio" name="payment_method" value="sbp"> СБП</label>
+          <span class="chat-order__soon" aria-disabled="true">Картой <em>скоро</em></span>
+        </div>
+        <p class="chat-order__pay-note">Счёт или ссылка на оплату появятся после подтверждения заказа менеджером.</p>
+      </div>
       <label class="chat-form__consent"><input type="checkbox" name="consent">
         <span>Даю согласие на обработку персональных данных по <a href="/privacy/" target="_blank" rel="noopener">политике конфиденциальности</a></span>
       </label>
@@ -386,7 +395,8 @@ if (root) {
       if (!f.consent.checked || !f.terms.checked) { error.textContent = "Подтвердите согласие и условия соглашения"; return; }
       error.textContent = "";
       submit.disabled = true;
-      const body = { buyer_type: type, contact_phone: "+7" + digits, consent: true, cart_version: version, loupe: {} };
+      const body = { buyer_type: type, contact_phone: "+7" + digits, consent: true, cart_version: version, loupe: {},
+        payment_method: form.querySelector("[name=payment_method]:checked").value };
       Object.entries(loupes).forEach(([pid, c]) => {
         body.loupe[pid] = c.later ? { later: true } : { zoom: c.zoom, distance: c.distance, frame: c.frame, ipd: (c.ipd || "").trim(), ipd_skip: !!c.ipdSkip, distance_skip: !!c.distSkip };
       });
@@ -476,7 +486,7 @@ if (root) {
       case "order_confirmed": {
         const total = typeof p.total === "number" ? ` Сумма — ${formatPrice(p.total)}.` : "";
         const invoice = p.invoice_url ? ` <a href="${escapeHTML(safeHref(p.invoice_url) || "#")}">Скачать счёт</a>` : "";
-        const pay = p.pay_url && safeHref(p.pay_url) ? ` · <a href="${escapeHTML(safeHref(p.pay_url))}">Оплатить</a>` : "";
+        const pay = p.pay_url && safeHref(p.pay_url) ? ` · <a href="${escapeHTML(safeHref(p.pay_url))}" target="_blank" rel="noopener">Оплатить по СБП</a>` : "";
         if (p.issued) return `<strong>Вам выставлен счёт по заказу № ${number}.</strong>${total}${invoice}${pay}`;
         return `<strong>Заказ № ${number} подтверждён.</strong>${total}${invoice}${pay}`;
       }

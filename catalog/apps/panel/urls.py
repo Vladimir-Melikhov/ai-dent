@@ -28,6 +28,7 @@ urlpatterns = [
 
     path("sales/", views.sales, name="sales"),
     path("orders/<int:pk>/to/<str:to>/", views.order_status, name="order_status"),
+    path("orders/<int:pk>/pay-link/", views.order_pay_link, name="order_pay_link"),
     path("ai/", views.ai, name="ai"),
     path("margin/", views.margin, name="margin"),
 

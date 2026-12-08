@@ -131,35 +131,48 @@
                 <span class="checkout-payment__radio"></span>
 
                 <span class="checkout-payment__text">
-                  <strong>Счёт по реквизитам</strong>
-                  <small>Для юридических лиц</small>
+                  <strong>По счёту</strong>
+                  <small>Перевод по реквизитам</small>
                 </span>
 
               </label>
 
-
-              {% comment %}
-              Онлайн-оплата выключена до интеграции провайдера и кассы 54-ФЗ.
-              Включить вместе с ENABLED_PAYMENT_METHODS в apps/orders/views.py.
               <label class="checkout-payment__option">
 
                 <input
                   type="radio"
                   name="pay"
-                  value="online"
+                  value="sbp"
                 >
 
                 <span class="checkout-payment__radio"></span>
 
                 <span class="checkout-payment__text">
-                  <strong>Онлайн-оплата</strong>
-                  <small>Банковской картой</small>
+                  <strong>СБП</strong>
+                  <small>По ссылке или QR-коду</small>
                 </span>
 
               </label>
-              {% endcomment %}
+
+              {# Оплата картой выключена до интеграции провайдера: вернуть input value="online" вместе с ENABLED_PAYMENT_METHODS в apps/orders/views.py #}
+              <div class="checkout-payment__option checkout-payment__option--soon" aria-disabled="true">
+
+                <span class="checkout-payment__radio"></span>
+
+                <span class="checkout-payment__text">
+                  <strong>Банковской картой</strong>
+                  <small>Онлайн на сайте</small>
+                </span>
+
+                <span class="checkout-payment__soon">Скоро</span>
+
+              </div>
 
             </div>
+
+            <p class="checkout-payment__note">
+              Счёт или ссылка на оплату появятся в «Моих заказах» и придут на почту после подтверждения заказа менеджером.
+            </p>
 
           </section>
 

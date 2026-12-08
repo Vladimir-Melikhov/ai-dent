@@ -14,7 +14,7 @@ from apps.leads.notifications import admin_link, internal_recipients
 from .invoice import buyer_lines, invoice_items, invoice_lines
 from .letters import letter, rows
 from .models import Invoice, Order
-from .services import invoice_path, invoice_url, rub_text
+from .services import invoice_path, invoice_url, pay_link_available, rub_text
 from .telegram import send_telegram
 
 logger = logging.getLogger(__name__)
@@ -51,6 +51,8 @@ def send_invoice_emails(order) -> bool:
     # HTML-версия письма — в стиле счёта: шапка с номером, состав, итог, зуб на фоне
     html = {"order": order, "invoice": invoice, "issued": timezone.localtime(invoice.issued_at),
             "lines": invoice_lines(order), "total": rub_text(order.total_amount)}
+    # В письме — сама ссылка из банка: письмо открывают и на другом устройстве, где входа на сайт нет
+    sbp_link = order.payment_link if pay_link_available(order) else ""
 
     internal = internal_recipients()
     if internal:
@@ -64,6 +66,7 @@ def send_invoice_emails(order) -> bool:
             "",
             "Состав:", *item_lines(order),
             f"Итого: {rub_text(order.total_amount)}",
+            *([f"Оплата: по СБП, ссылка клиенту отправлена — {sbp_link}"] if sbp_link else []),
             "",
             f"Заказ в админке: {order_admin_link(order)}",
         ])
@@ -91,13 +94,14 @@ def send_invoice_emails(order) -> bool:
             *item_lines(order),
             f"Итого: {rub_text(order.total_amount)}",
             "",
+            *([f"Оплатить по СБП: {sbp_link}", ""] if sbp_link else []),
             f"Скачать счёт на сайте: {settings.SITE_ORIGIN}{invoice_url(order)}",
             "",
             "Ай-Дент · Оборудование для стоматологии",
         ])
         message = letter(f"Счёт по заказу № {order.number} — Ай-Дент", body, [order.contact_email],
                          "emails/invoice_client.html",
-                         {**html, "download_url": f"{settings.SITE_ORIGIN}{invoice_url(order)}"})
+                         {**html, "download_url": f"{settings.SITE_ORIGIN}{invoice_url(order)}", "sbp_link": sbp_link})
         message.attach(filename, pdf, "application/pdf")
         try:
             message.send()

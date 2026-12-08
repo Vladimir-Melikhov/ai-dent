@@ -581,6 +581,27 @@
     color: #1e252f;
   }
 
+  /* Ссылка на оплату по СБП — под счётом, пока заказ не оплачен */
+  .drawer-order__pay {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 10px;
+    padding: 11px 16px;
+    border-radius: 999px;
+    background: #15191f;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: background .2s ease, transform .2s ease;
+  }
+
+  .drawer-order__pay:hover {
+    background: #272d35;
+    transform: translateY(-1px);
+  }
+
 
   /* ============================================================
      МОБИЛЬНАЯ АДАПТАЦИЯ (ТОЛЬКО ТЕЛЕФОНЫ)

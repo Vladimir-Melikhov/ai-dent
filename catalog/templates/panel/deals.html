@@ -56,6 +56,7 @@
 
 {% include "panel/_dialog.html" with action="/deals/save/" new_title="Новая сделка" edit_title="Сделка" %}
 {% include "panel/_cost_dialog.html" %}
+{% include "panel/_link_dialog.html" %}
 <form id="del-form" method="post" class="hidden">{% csrf_token %}<input type="hidden" name="back" value="{{ request.get_full_path }}"></form>
 <template id="dlg-extra"><button type="button" class="btn danger" data-delete="/deals/{id}/delete/">Удалить</button></template>
 {{ objects|json_script:"objects" }}

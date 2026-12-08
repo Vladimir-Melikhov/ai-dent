@@ -3,8 +3,13 @@
 {% block number %}№ {{ invoice.number }}{% endblock %}
 {% block date %}от {{ issued|date:"d.m.Y" }}{% endblock %}
 {% block content %}
+  {% if sbp_link %}
+  {% with heading="Заказ подтверждён" %}{% with text="Ваш заказ № "|add:order.number|add:" подтверждён. Оплатить можно по СБП — кнопка ниже. Счёт — во вложении." %}{% include "emails/_intro.html" %}{% endwith %}{% endwith %}
+  {% else %}
   {% with heading="Заказ подтверждён" %}{% with text="Ваш заказ № "|add:order.number|add:" подтверждён. Счёт на оплату — во вложении, реквизиты для оплаты указаны в нём." %}{% include "emails/_intro.html" %}{% endwith %}{% endwith %}
+  {% endif %}
   {% include "emails/_items.html" %}
+  {% if sbp_link %}{% include "emails/_button.html" with url=sbp_link label="Оплатить по СБП" %}{% endif %}
   {% include "emails/_button.html" with url=download_url label="Скачать счёт" %}
 {% endblock %}
 {% block footer_note %}Счёт выставлен после подтверждения заказа менеджером.{% endblock %}

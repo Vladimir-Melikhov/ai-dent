@@ -12,8 +12,8 @@ from django.utils.html import format_html
 
 from .models import MAX_ITEM_QUANTITY, CartItem, Invoice, Order, OrderChange, OrderItem, OrderStatusHistory, Payment
 from .services import (
-    InvoiceError, OrderEditError, TransitionError, allowed_transitions, change_status, describe_change,
-    edit_order_items, invoice_available, invoice_url, rub_text,
+    InvoiceError, OrderEditError, TransitionError, allowed_transitions, change_status, clean_payment_link,
+    describe_change, edit_order_items, invoice_available, invoice_url, rub_text,
 )
 from .notifications import send_invoice_emails
 from .views import MAX_REQUISITES_LENGTH
@@ -151,6 +151,15 @@ class OrderAdminForm(forms.ModelForm):
     def clean_requisites(self):
         return self.cleaned_data["requisites"].strip() or None
 
+    def clean_payment_link(self):
+        link = (self.cleaned_data.get("payment_link") or "").strip()
+        if not link:
+            return ""
+        try:
+            return clean_payment_link(link)
+        except TransitionError as error:
+            raise forms.ValidationError(str(error)) from None
+
 
 BUYER_FIELDS = ["buyer_type", "company_name", "inn", "buyer_name", "contact_name", "contact_phone",
                 "contact_email", "requisites"]
@@ -183,9 +192,11 @@ class OrderAdmin(ModelAdmin):
 
     def get_fieldsets(self, request, obj=None):
         delivery = ["delivery_price"] if editable(obj) else ["delivery_line"]
+        # Ссылку на оплату вставляют только в заказ с оплатой по СБП: до подтверждения или чтобы заменить
+        link = ["payment_link"] if obj is not None and obj.payment_method == Order.PaymentMethod.SBP else []
         return [
             ("Заказ", {"fields": ["number", "status", "created_by", "conversation_link", "created_at",
-                                  "confirmed_at", "paid_at", "payment_method", "payment_status",
+                                  "confirmed_at", "paid_at", "payment_method", *link, "payment_status",
                                   "total_amount", "total_at_creation"]}),
             ("Покупатель", {"fields": [*buyer_fields(obj), "pd_consent_at"]}),
             ("Доставка", {"fields": [*DELIVERY_FIELDS, *delivery]}),
@@ -195,8 +206,10 @@ class OrderAdmin(ModelAdmin):
     def get_readonly_fields(self, request, obj=None):
         if editable(obj):
             return ALWAYS_READONLY
-        # После подтверждения заказ зафиксирован: данные покупателя попали в счёт
-        return [*ALWAYS_READONLY, *BUYER_FIELDS, *DELIVERY_FIELDS]
+        # После подтверждения заказ зафиксирован: данные покупателя попали в счёт.
+        # Ссылку СБП можно заменить, пока заказ ждёт оплату
+        link = [] if obj is not None and obj.status == S.CONFIRMED else ["payment_link"]
+        return [*ALWAYS_READONLY, *BUYER_FIELDS, *DELIVERY_FIELDS, *link]
 
     def has_add_permission(self, request):
         return False  # заказы создаются оформлением на сайте или в чате

@@ -6,6 +6,7 @@ import logging
 import os
 import uuid
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
@@ -271,25 +272,55 @@ def order_total(order) -> Decimal:
     return sum((item.line_total for item in order.items.all()), Decimal(0))
 
 
+def _foreign_items(order):
+    """Валютные товары, которые пересчитываются при подтверждении: без доставки и без цены менеджера."""
+    return order.items.filter(kind=OrderItem.Kind.PRODUCT, price_overridden=False).exclude(source_currency__in=["", "RUB"])
+
+
+def _foreign_unit_price(item, date) -> tuple[Decimal, Decimal]:
+    """Цена за единицу в рублях по курсу ЦБ на дату и сам курс."""
+    rate = rate_on(item.source_currency, date)
+    if rate is None or item.source_price is None:
+        raise TransitionError(f"Нет курса {item.source_currency} — обновите курсы ЦБ и повторите")
+    options = item.selected_options if isinstance(item.selected_options, list) else []
+    unit = to_rub(item.source_price, rate) + sum(
+        (to_rub(Decimal(str(o.get("price_delta", 0))), rate) for o in options), Decimal(0)
+    )
+    return unit, rate
+
+
 def recalc_foreign_items(order, date) -> None:
     """Пересчёт валютных товаров по курсу ЦБ на дату подтверждения.
 
     Доставка и позиции с ценой менеджера не пересчитываются; total_at_creation не меняется.
     """
-    items = order.items.filter(kind=OrderItem.Kind.PRODUCT, price_overridden=False).exclude(source_currency__in=["", "RUB"])
-    for item in items:
-        rate = rate_on(item.source_currency, date)
-        if rate is None or item.source_price is None:
-            raise TransitionError(f"Нет курса {item.source_currency} — обновите курсы ЦБ и повторите")
-        options = item.selected_options if isinstance(item.selected_options, list) else []
-        unit = to_rub(item.source_price, rate) + sum(
-            (to_rub(Decimal(str(o.get("price_delta", 0))), rate) for o in options), Decimal(0)
-        )
+    for item in _foreign_items(order):
+        unit, rate = _foreign_unit_price(item, date)
         item.unit_price = unit
         item.line_total = unit * item.quantity
         item.exchange_rate = rate
         item.save(update_fields=["unit_price", "line_total", "exchange_rate"])
     order.total_amount = order_total(order)
+
+
+def confirmation_total(order, date=None) -> Decimal | None:
+    """Сумма, которая попадёт в счёт, если подтвердить заказ в эту дату (по умолчанию сегодня).
+
+    На неё владелец создаёт ссылку СБП в банке до подтверждения. None — нет курса валюты.
+    """
+    date = date or timezone.localdate()
+    foreign = {item.pk: item for item in _foreign_items(order)}
+    total = Decimal(0)
+    for item in order.items.all():
+        if item.pk in foreign:
+            try:
+                unit, _ = _foreign_unit_price(item, date)
+            except TransitionError:
+                return None
+            total += unit * item.quantity
+        else:
+            total += item.line_total
+    return total
 
 
 def issue_invoice(order, issued_at) -> Invoice:
@@ -312,6 +343,49 @@ def invoice_url(order) -> str:
     return reverse("orders:invoice_download", args=[order.number], urlconf=settings.ROOT_URLCONF)
 
 
+# --- оплата по СБП: ссылку владелец создаёт в банке, сайт только показывает её клиенту
+
+PAYMENT_LINK_MAX = 500
+
+
+def clean_payment_link(raw) -> str:
+    """Ссылка из банка: только https и без пробелов. Ошибка — текст для владельца."""
+    link = (raw or "").strip()
+    if not link:
+        raise TransitionError("Вставьте ссылку на оплату по СБП из банка")
+    parts = urlsplit(link)
+    bad_chars = any(ch.isspace() or ord(ch) < 32 for ch in link)
+    if parts.scheme != "https" or not parts.hostname or "." not in parts.hostname or bad_chars or "\\" in link:
+        raise TransitionError("Ссылка на оплату должна начинаться с https:// — скопируйте её из банка целиком")
+    if len(link) > PAYMENT_LINK_MAX:
+        raise TransitionError(f"Ссылка на оплату длиннее {PAYMENT_LINK_MAX} символов — проверьте, что скопирована только она")
+    return link
+
+
+def pay_link_available(order) -> bool:
+    """Одно правило для «Моих заказов», чата и перехода к оплате: ссылка видна, пока заказ ждёт оплату."""
+    return (order.payment_method == Order.PaymentMethod.SBP and bool(order.payment_link)
+            and order.status == S.CONFIRMED)
+
+
+def pay_url(order) -> str:
+    # Адрес на сайте, а не в банке: клиент всегда попадает на актуальную ссылку, а после оплаты или отмены — никуда
+    return reverse("orders:pay", args=[order.number], urlconf=settings.ROOT_URLCONF)
+
+
+@transaction.atomic
+def set_payment_link(order, raw) -> Order:
+    """Заменить ссылку у подтверждённого заказа (истекла или вставлена не та)."""
+    order = Order.objects.select_for_update().get(pk=order.pk)
+    if order.payment_method != Order.PaymentMethod.SBP:
+        raise TransitionError(f"Заказ № {order.number}: способ оплаты — не СБП, ссылка не нужна")
+    if order.status != S.CONFIRMED:
+        raise TransitionError(f"Заказ № {order.number}: ссылку меняют только у подтверждённого неоплаченного заказа")
+    order.payment_link = clean_payment_link(raw)
+    order.save(update_fields=["payment_link", "updated_at"])
+    return order
+
+
 EVENT_TEXT = {
     S.CONFIRMED: "Заказ № {} подтверждён",
     S.PAID: "Заказ № {} оплачен",
@@ -332,14 +406,16 @@ def _status_event(order, to_status) -> None:
         # счёт выставил владелец в панели, а не клиент оформил заказ на сайте — в чате текст другой
         if order.status_history.filter(from_status=S.DRAFT, actor=OrderStatusHistory.Actor.DIRECTOR).exists():
             payload["issued"] = True
-        if settings.PAYMENT_LINK_ENABLED:
+        if pay_link_available(order):
+            payload["pay_url"] = pay_url(order)
+        elif settings.PAYMENT_LINK_ENABLED:
             from .payment import create_payment_stub
             payload["pay_url"] = create_payment_stub(order)["pay_url"]
     add_event(order.conversation, event_type, payload, content=EVENT_TEXT[to_status].format(order.number))
 
 
 @transaction.atomic
-def _change_status(order_id, to_status, actor, actor_user) -> Order:
+def _change_status(order_id, to_status, actor, actor_user, payment_link=None) -> Order:
     order = Order.objects.select_for_update().get(pk=order_id)
     if to_status not in allowed_transitions(order):
         raise TransitionError(
@@ -350,6 +426,14 @@ def _change_status(order_id, to_status, actor, actor_user) -> Order:
     if to_status == S.CONFIRMED:
         if not order.items.filter(kind=OrderItem.Kind.PRODUCT).exists():
             raise TransitionError(f"Заказ № {order.number}: в заказе нет товаров — его можно только отменить")
+        if order.payment_method == Order.PaymentMethod.SBP:
+            # Без ссылки клиенту нечем платить: её вставляют в окне подтверждения или заранее в заказе
+            if payment_link is not None:
+                order.payment_link = clean_payment_link(payment_link)
+            if not order.payment_link:
+                raise TransitionError(
+                    f"Заказ № {order.number}: оплата по СБП — вставьте ссылку на оплату из банка, без неё заказ не подтверждается"
+                )
         recalc_foreign_items(order, timezone.localdate(now))
         order.confirmed_at = now
         order.payment_status = Order.PaymentStatus.AWAITING
@@ -372,10 +456,13 @@ def _change_status(order_id, to_status, actor, actor_user) -> Order:
     return order
 
 
-def change_status(order, to_status, actor=OrderStatusHistory.Actor.MANAGER, actor_user=None) -> Order:
-    """Единственный путь смены статуса. Сбой PDF откатывает подтверждение целиком."""
+def change_status(order, to_status, actor=OrderStatusHistory.Actor.MANAGER, actor_user=None, payment_link=None) -> Order:
+    """Единственный путь смены статуса. Сбой PDF откатывает подтверждение целиком.
+
+    payment_link — ссылка СБП из окна подтверждения; None — берётся уже сохранённая в заказе.
+    """
     try:
-        return _change_status(order.pk, to_status, actor, actor_user)
+        return _change_status(order.pk, to_status, actor, actor_user, payment_link)
     except InvoiceError as error:
         logger.exception("Заказ %s: счёт не сформирован, заказ не подтверждён", order.number)
         from .telegram import send_telegram

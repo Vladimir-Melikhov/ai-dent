@@ -107,6 +107,7 @@
         button.dataset.confirm = action.confirm;
         if (action.stage) button.dataset.stage = action.stage;
         if (action.ask_cost) { button.dataset.askCost = '1'; button.dataset.value = action.cost || ''; }
+        if (action.ask_link) { button.dataset.askLink = '1'; button.dataset.value = action.link || ''; button.dataset.submit = action.link_submit || ''; }
         bar.append(button);
       }
       const extra = $('#dlg-extra');
@@ -132,10 +133,12 @@
 
   document.addEventListener('click', (event) => {
     if (event.target.closest('a.phone')) return; // звонок по номеру на карточке не открывает окно
-    const target = event.target.closest('[data-new],[data-edit],[data-close],[data-delete],[data-action],[data-ask-cost],[data-copy],[data-check],[data-check-all]');
+    const target = event.target.closest('[data-new],[data-edit],[data-close],[data-delete],[data-action],[data-ask-cost],[data-ask-link],[data-copy],[data-check],[data-check-all]');
     if (!target) return;
     if (target.matches('[data-ask-cost]')) payWithCost(target.dataset.url, target.dataset.text, target.dataset.value || '');
+    else if (target.matches('[data-ask-link]:not([data-action])')) postWithLink(target.dataset.url, target.dataset.text, target.dataset.value || '', target.dataset.submit);
     else if (target.matches('[data-action]')) {
+      if (target.dataset.askLink) { postWithLink(target.dataset.action, target.dataset.confirm, target.dataset.value || '', target.dataset.submit); return; }
       if (target.dataset.stage) { moveDeal(target); return; }
       if (target.dataset.askCost) { payWithCost(target.dataset.action, target.dataset.confirm, target.dataset.value || ''); return; }
       if (target.dataset.confirm && !confirm(target.dataset.confirm)) return;
@@ -203,6 +206,47 @@
     form.method = 'post';
     form.action = url;
     for (const [name, val] of Object.entries({ csrfmiddlewaretoken: csrf(), back: location.pathname + location.search, cost })) {
+      const input = document.createElement('input');
+      input.type = 'hidden'; input.name = name; input.value = val;
+      form.appendChild(input);
+    }
+    document.body.appendChild(form);
+    form.submit();
+  }
+
+  // --- ссылка СБП: вопрос в окне, ссылка уходит вместе с подтверждением заказа или заменой
+  const linkDialog = $('#link-dlg');
+  let linkResolve = null;
+  function askLink(text, value, submitLabel) {
+    if (!linkDialog) return Promise.resolve(null);
+    const form = $('#link-form');
+    $('#link-text').textContent = text;
+    $('#link-submit').textContent = submitLabel || 'Подтвердить заказ';
+    form.elements.payment_link.value = value;
+    linkDialog.showModal();
+    form.elements.payment_link.focus();
+    return new Promise((resolve) => { linkResolve = resolve; });
+  }
+  if (linkDialog) {
+    $('#link-form').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const value = event.target.elements.payment_link.value.trim();
+      if (!value) return;
+      const resolve = linkResolve;
+      linkResolve = null;
+      linkDialog.close();
+      resolve?.(value);
+    });
+    linkDialog.addEventListener('close', () => { linkResolve?.(null); linkResolve = null; });
+    linkDialog.addEventListener('click', (event) => { if (event.target === linkDialog) linkDialog.close(); });
+  }
+  async function postWithLink(url, text, value, submitLabel) {
+    const link = await askLink(text, value, submitLabel);
+    if (link === null) return;
+    const form = document.createElement('form');
+    form.method = 'post';
+    form.action = url;
+    for (const [name, val] of Object.entries({ csrfmiddlewaretoken: csrf(), back: location.pathname + location.search, payment_link: link })) {
       const input = document.createElement('input');
       input.type = 'hidden'; input.name = name; input.value = val;
       form.appendChild(input);

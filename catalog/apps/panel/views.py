@@ -26,7 +26,8 @@ from apps.chat.models import Quote
 from apps.chat.quote_pdf import generate_quote_pdf
 from apps.orders.models import Order, OrderStatusHistory
 from apps.orders.services import (
-    InvoiceError, TransitionError, allowed_transitions, change_status, invoice_available, invoice_path,
+    InvoiceError, TransitionError, allowed_transitions, change_status, confirmation_total, invoice_available,
+    invoice_path, set_payment_link,
 )
 
 from . import services
@@ -244,6 +245,29 @@ def admin_link(app_model, pk):
     return f"{settings.SITE_ORIGIN}/{settings.ADMIN_URL}{app_model}/{pk}/change/"
 
 
+def rub_plain(value) -> str:
+    # неразрывные пробелы: сумма в окне не переносится посередине
+    return f"{value:,.2f}".replace(",", "\u00a0").replace(".00", "").replace(".", ",") + "\u00a0₽"
+
+
+def is_sbp(order) -> bool:
+    return order.payment_method == Order.PaymentMethod.SBP
+
+
+def sbp_confirm_text(order) -> str:
+    """Что написать владельцу в окне подтверждения: на какую сумму создать ссылку в банке."""
+    total = confirmation_total(order)
+    amount = (f"К оплате — {rub_plain(total)}" if total is not None
+              else "Сумму панель покажет после обновления курсов ЦБ")
+    return (f"Заказ №{order.number}, оплата по СБП. {amount}. Создайте в банке ссылку на эту сумму и вставьте её сюда: "
+            "заказ подтвердится, а клиент увидит кнопку «Оплатить по СБП» в «Моих заказах», в чате и в письме вместе со счётом.")
+
+
+def sbp_relink_text(order) -> str:
+    return (f"Заказ №{order.number} на {rub_plain(order.total_amount or ZERO)}. Новая ссылка сразу заменит прежнюю "
+            "в «Моих заказах» и в чате. В уже отправленном письме останется старая.")
+
+
 ORDER_ACTIONS = [
     (Order.Status.CONFIRMED, "Подтвердить заказ",
      "Подтвердить заказ №{number}? Клиенту уйдёт счёт на почту."),
@@ -300,15 +324,25 @@ def deal_json(deal):
                 "confirm": f"Вернуть «{deal.title}» в работу? Доход по ней уберётся из учёта.",
             })
     if deal.order_id:
+        sbp = is_sbp(deal.order)
         for target, label, text in ORDER_ACTIONS:
             if target in allowed_transitions(deal.order):
+                # СБП: подтверждение спрашивает ссылку из банка
+                ask_link = sbp and target == Order.Status.CONFIRMED
                 actions.append({
                     "label": label, "danger": target == Order.Status.CANCELLED, "url": f"/orders/{deal.order_id}/to/{target}/",
-                    "confirm": text.format(number=deal.order.number),
+                    "confirm": sbp_confirm_text(deal.order) if ask_link else text.format(number=deal.order.number),
                     # оплачен — сначала спрашиваем закупку
                     "ask_cost": target == Order.Status.PAID,
                     "cost": "" if deal.cost is None else str(deal.cost),
+                    "ask_link": ask_link, "link": "", "link_submit": "Подтвердить заказ",
                 })
+        if sbp and deal.order.status == Order.Status.CONFIRMED:
+            actions.append({
+                "label": "Изменить ссылку СБП", "url": f"/orders/{deal.order_id}/pay-link/",
+                "confirm": sbp_relink_text(deal.order), "ask_link": True, "link": deal.order.payment_link,
+                "link_submit": "Сохранить ссылку",
+            })
     if deal.order_id and deal.order.status != Order.Status.PAID:
         actions.append({
             "label": "Удалить заказ", "danger": True, "url": f"/deals/{deal.pk}/delete-order/",
@@ -591,6 +625,13 @@ def sales(request):
         order.has_pdf = invoice_available(order)
         order.can_confirm = Order.Status.CONFIRMED in allowed_transitions(order)
         order.can_pay = Order.Status.PAID in allowed_transitions(order)
+        order.is_sbp = is_sbp(order)
+        if order.is_sbp and order.can_confirm:
+            order.link_text = sbp_confirm_text(order)
+        # ссылку можно заменить, пока заказ ждёт оплату
+        order.can_relink = order.is_sbp and order.status == Order.Status.CONFIRMED
+        if order.can_relink:
+            order.link_text = sbp_relink_text(order)
     tiles = []
     for value, title, hint in [
         (Order.Status.PENDING_CONFIRMATION, "Ждут подтверждения", "нужно подтвердить и выставить счёт"),
@@ -626,8 +667,10 @@ def order_status(request, pk, to):
                 messages.error(request, "Укажите закупку — во сколько обошёлся товар (0, если закупки не было)")
                 return redirect(safe_back(request, "/sales/"))
             cost = form.cleaned_data["cost"]
+        # СБП: ссылка из окна подтверждения; пустое поле — ошибка с понятным текстом, заказ не подтверждается
+        link = request.POST.get("payment_link", "") if to == Order.Status.CONFIRMED and is_sbp(order) else None
         try:
-            change_status(order, to, actor=OrderStatusHistory.Actor.DIRECTOR, actor_user=request.user)
+            change_status(order, to, actor=OrderStatusHistory.Actor.DIRECTOR, actor_user=request.user, payment_link=link)
             if cost is not None:
                 deal = services.ensure_order_deal(order)
                 deal.cost = cost
@@ -637,6 +680,19 @@ def order_status(request, pk, to):
         except (TransitionError, InvoiceError) as error:
             messages.error(request, str(error))
     services.sync_auto_deals()
+    return redirect(safe_back(request, "/sales/"))
+
+
+@panel_required
+@require_POST
+def order_pay_link(request, pk):
+    """Заменить ссылку СБП у подтверждённого заказа: истекла или вставили не ту."""
+    order = get_object_or_404(Order, pk=pk)
+    try:
+        set_payment_link(order, request.POST.get("payment_link", ""))
+        messages.success(request, f"Заказ №{order.number}: ссылка на оплату обновлена — клиент видит новую")
+    except TransitionError as error:
+        messages.error(request, str(error))
     return redirect(safe_back(request, "/sales/"))
 
 

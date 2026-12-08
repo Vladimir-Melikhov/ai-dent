@@ -19,7 +19,8 @@ from conftest import next_published
 from .models import Invoice, Order, OrderChange, OrderItem, OrderStatusHistory
 from .invoice import buyer_lines, invoice_items, invoice_notes
 from .services import (
-    InvoiceError, OrderEditError, TransitionError, change_status, edit_order_items, invoice_available, valid_inn,
+    InvoiceError, OrderEditError, TransitionError, change_status, confirmation_total, edit_order_items,
+    invoice_available, set_payment_link, valid_inn,
 )
 
 pytestmark = pytest.mark.django_db
@@ -590,3 +591,179 @@ def test_admin_bulk_confirm_reports_each_order(admin_client, order, client, prod
     text = response.content.decode()
     assert f"Подтверждены: {order.number}" in text and f"Заказ № {second.number}: переход" in text
     assert Order.objects.get(pk=order.pk).status == S.CONFIRMED
+
+
+# --- оплата по СБП: способ выбирает клиент, ссылку из банка вставляет владелец при подтверждении
+
+SBP_LINK = "https://qr.nspk.ru/AS1A0012345?type=01&bank=100000000004&sum=19250000&cur=RUB"
+
+
+@pytest.fixture
+def sbp_order(client, products, dialog, django_capture_on_commit_callbacks):
+    return make_order(client, products, django_capture_on_commit_callbacks, payment_method="sbp")
+
+
+@pytest.mark.parametrize("buyer", [
+    {},  # юрлицо
+    {"buyer_type": "ip", "buyer_name": "Иванов Иван Иванович", "inn": "771234567859"},
+    {"buyer_type": "individual", "buyer_name": "Иванов Иван Иванович", "inn": ""},
+])
+def test_any_buyer_can_choose_sbp(client, products, buyer, django_capture_on_commit_callbacks):
+    order = make_order(client, products, django_capture_on_commit_callbacks, payment_method="sbp", **buyer)
+    assert order.payment_method == Order.PaymentMethod.SBP and order.payment_link == ""
+
+
+@pytest.mark.parametrize("method", ["online", "cash", "", None, 5])
+def test_chat_order_rejects_disabled_payment_methods(client, products, method):
+    """Карта выключена: заказ с ней не создаётся ни из чата, ни со страницы оформления."""
+    add(client, products["loupe"])
+    response = chat_order(client, payment_method=method)
+    assert response.status_code == 400 and "способ оплаты" in response.json()["error"]
+    assert not Order.objects.exists()
+
+
+def test_checkout_accepts_sbp_and_rejects_card(client, products, django_capture_on_commit_callbacks):
+    add(client, products["loupe"])
+    body = {"contact_phone": "+7 999 000 00 01", "cart_version": version(client), "consent": True}
+    rejected = post(client, "/cart/checkout/", {**body, "payment_method": "online"})
+    assert rejected.status_code == 400 and "временно недоступен" in rejected.json()["error"]
+    with django_capture_on_commit_callbacks(execute=True):
+        data = post(client, "/cart/checkout/", {**body, "payment_method": "sbp"}).json()
+    assert Order.objects.get(number=data["number"]).payment_method == Order.PaymentMethod.SBP
+
+
+def test_sbp_order_is_not_confirmed_without_link(sbp_order):
+    with pytest.raises(TransitionError, match="вставьте ссылку"):
+        change_status(sbp_order, S.CONFIRMED)
+    with pytest.raises(TransitionError, match="Вставьте ссылку"):
+        change_status(sbp_order, S.CONFIRMED, payment_link="   ")
+    sbp_order.refresh_from_db()
+    assert sbp_order.status == S.PENDING_CONFIRMATION and not Invoice.objects.exists()
+
+
+@pytest.mark.parametrize("link", [
+    "http://qr.nspk.ru/AS1A0012345", "qr.nspk.ru/AS1A0012345", "javascript:alert(1)", "https://",
+    "https://qr.nspk.ru/AS1A 0012345", "https://localhost/pay", "https://qr.nspk.ru/" + "a" * 500,
+])
+def test_payment_link_must_be_a_clean_https_address(sbp_order, link):
+    with pytest.raises(TransitionError):
+        change_status(sbp_order, S.CONFIRMED, payment_link=link)
+    assert Order.objects.get(pk=sbp_order.pk).status == S.PENDING_CONFIRMATION
+
+
+def test_sbp_link_reaches_the_client_after_confirmation(client, dialog, sbp_order, channel,
+                                                        django_capture_on_commit_callbacks):
+    """Ссылка — там же, где счёт: «Мои заказы», карточка в чате и письмо; переход ведёт в банк."""
+    order, pay = sbp_order, f"/cart/pay/{sbp_order.number}/"
+    assert client.get(pay).status_code == 404
+    listener = channel(dialog.pk)
+    mail.outbox.clear()
+
+    with django_capture_on_commit_callbacks(execute=True):
+        change_status(order, S.CONFIRMED, payment_link=f"  {SBP_LINK}  ")
+
+    order.refresh_from_db()
+    assert order.status == S.CONFIRMED and order.payment_link == SBP_LINK and order.invoice
+    event = next_published(listener)
+    assert event["payload"] == {"number": order.number, "total": float(order.total_amount),
+                                "invoice_url": f"/cart/invoice/{order.number}/", "pay_url": pay}
+    response = client.get(pay)
+    assert response.status_code == 302 and response["Location"] == SBP_LINK
+
+    internal, personal = mail.outbox
+    assert f"Оплатить по СБП: {SBP_LINK}" in personal.body and "Оплата: по СБП" in internal.body
+    html = personal.alternatives[0][0]
+    assert "Оплатить по СБП" in html and SBP_LINK.replace("&", "&amp;") in html
+
+
+def test_sbp_link_is_private_and_disappears_after_payment(client, sbp_order, django_user_model,
+                                                          django_capture_on_commit_callbacks):
+    from django.test import Client
+
+    pay = f"/cart/pay/{sbp_order.number}/"
+    with django_capture_on_commit_callbacks(execute=True):
+        change_status(sbp_order, S.CONFIRMED, payment_link=SBP_LINK)
+    assert client.get(pay).status_code == 302
+    assert Client().get(pay).status_code == 404  # чужой посетитель ссылку не получит
+
+    # «Мои заказы» — у вошедшего покупателя: кнопка оплаты рядом со счётом
+    user = django_user_model.objects.create_user("+79991112233", "pass-12345")
+    Order.objects.filter(pk=sbp_order.pk).update(user=user)
+    client.force_login(user)
+    item = client.get("/cart/orders/").json()["items"][0]
+    assert item["pay_url"] == pay and item["invoice_url"] == f"/cart/invoice/{sbp_order.number}/"
+
+    with django_capture_on_commit_callbacks(execute=True):
+        change_status(sbp_order, S.PAID)
+    assert client.get(pay).status_code == 404
+    assert client.get("/cart/orders/").json()["items"][0]["pay_url"] is None
+
+
+def test_invoice_order_has_no_pay_link(client, order, django_capture_on_commit_callbacks):
+    """Оплата по счёту — как раньше: ссылку не спрашивают и не показывают, даже если её передали."""
+    with django_capture_on_commit_callbacks(execute=True):
+        change_status(order, S.CONFIRMED, payment_link=SBP_LINK)
+    order.refresh_from_db()
+    assert order.status == S.CONFIRMED and order.payment_link == ""
+    assert client.get(f"/cart/pay/{order.number}/").status_code == 404
+    with pytest.raises(TransitionError, match="не СБП"):
+        set_payment_link(order, SBP_LINK)
+
+
+def test_sbp_link_can_be_replaced_until_paid(client, sbp_order, django_capture_on_commit_callbacks):
+    with pytest.raises(TransitionError, match="подтверждённого"):
+        set_payment_link(sbp_order, SBP_LINK)
+    with django_capture_on_commit_callbacks(execute=True):
+        change_status(sbp_order, S.CONFIRMED, payment_link=SBP_LINK)
+    new = "https://qr.nspk.ru/BD2B0098765"
+    set_payment_link(sbp_order, new)
+    assert client.get(f"/cart/pay/{sbp_order.number}/")["Location"] == new
+    with pytest.raises(TransitionError):
+        set_payment_link(sbp_order, "http://qr.nspk.ru/x")
+    with django_capture_on_commit_callbacks(execute=True):
+        change_status(sbp_order, S.CANCELLED)
+    with pytest.raises(TransitionError, match="подтверждённого"):
+        set_payment_link(sbp_order, new)
+
+
+def test_confirmation_total_shows_the_sum_for_the_bank_link(sbp_order, django_capture_on_commit_callbacks):
+    """Сумма «к оплате» до подтверждения совпадает с суммой счёта после него — и при смене курса."""
+    assert confirmation_total(sbp_order) == Decimal("192500")
+    CurrencyRate.objects.create(currency="USD", date=timezone.localdate(tomorrow()), rate=Decimal("100"))
+    preview = confirmation_total(sbp_order, timezone.localdate(tomorrow()))
+    assert preview == Decimal("197000")
+    assert Order.objects.get(pk=sbp_order.pk).total_amount == Decimal("192500")  # предпросмотр ничего не сохраняет
+
+    with mock.patch("apps.orders.services.timezone.now", return_value=tomorrow()), \
+            django_capture_on_commit_callbacks(execute=True):
+        change_status(sbp_order, S.CONFIRMED, payment_link=SBP_LINK)
+    assert Order.objects.get(pk=sbp_order.pk).total_amount == preview
+
+    CurrencyRate.objects.all().delete()
+    assert confirmation_total(sbp_order) is None  # нет курса — сумму панель не называет
+
+
+def test_admin_confirms_sbp_order_with_link_from_order_page(admin_client, sbp_order,
+                                                            django_capture_on_commit_callbacks):
+    url = f"/admin/orders/order/{sbp_order.pk}/change/"
+    data = form_data(admin_client, url)
+    assert "payment_link" in data
+    data["_status_confirmed"] = "Подтвердить"
+    response = admin_client.post(url, data, follow=True)
+    assert "вставьте ссылку" in response.content.decode()
+    assert Order.objects.get(pk=sbp_order.pk).status == S.PENDING_CONFIRMATION
+
+    data["payment_link"] = "http://qr.nspk.ru/x"
+    # форма не принимает ссылку без https: заказ не сохраняется и не подтверждается
+    assert "скопируйте её из банка целиком" in admin_client.post(url, data).content.decode()
+    assert Order.objects.get(pk=sbp_order.pk).payment_link == ""
+
+    data["payment_link"] = SBP_LINK
+    with django_capture_on_commit_callbacks(execute=True):
+        assert admin_client.post(url, data).status_code == 302
+    sbp_order.refresh_from_db()
+    assert sbp_order.status == S.CONFIRMED and sbp_order.payment_link == SBP_LINK
+
+
+def test_admin_hides_link_field_for_invoice_orders(admin_client, order):
+    assert "payment_link" not in form_data(admin_client, f"/admin/orders/order/{order.pk}/change/")
