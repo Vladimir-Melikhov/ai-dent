@@ -133,6 +133,45 @@ def test_checkout_rejects_changed_cart(client, product):
     assert Order.objects.get().total_amount == Decimal("600.00")
 
 
+def _order_once(client, product):
+    client.post("/cart/add/", data=json.dumps({"product_id": product.pk}), content_type="application/json")
+    body = {"contact_phone": "+7 999 000 00 01", "contact_email": "client@example.com", "payment_method": "invoice",
+            "cart_version": cart_json(client)["version"], "consent": True}
+    return client.post("/cart/checkout/", data=json.dumps(body), content_type="application/json")
+
+
+def test_checkout_hourly_limit_per_session(client, product):
+    """Заказ шлёт письмо на адрес из формы: больше 5 заказов в час от одной сессии сайт не принимает."""
+    for _ in range(5):
+        assert _order_once(client, product).status_code == 200
+    response = _order_once(client, product)
+    assert response.status_code == 429 and "Слишком много заказов" in response.json()["error"]
+    assert Order.objects.count() == 5
+
+
+def test_checkout_hourly_limit_per_ip(product, monkeypatch):
+    """Новая cookie лимит не обходит: с одного IP — не больше ORDER_IP_LIMIT заказов в час."""
+    from django.test import Client
+
+    from . import views
+
+    monkeypatch.setattr(views, "ORDER_IP_LIMIT", 2)
+    assert [_order_once(Client(), product).status_code for _ in range(3)] == [200, 200, 429]
+    assert Order.objects.count() == 2
+
+
+def test_rejected_checkout_does_not_count(client, product, monkeypatch):
+    """В лимит идут только созданные заказы: ошибки формы его не тратят."""
+    from . import views
+
+    monkeypatch.setattr(views, "ORDER_OWNER_LIMIT", 1)
+    client.post("/cart/add/", data=json.dumps({"product_id": product.pk}), content_type="application/json")
+    body = {"contact_phone": "+7 999 000 00 01", "payment_method": "invoice", "cart_version": "old", "consent": True}
+    for _ in range(3):
+        assert client.post("/cart/checkout/", data=json.dumps(body), content_type="application/json").status_code == 409
+    assert _order_once(client, product).status_code == 200
+
+
 def test_checkout_requires_version(client, product):
     client.post("/cart/add/", data=json.dumps({"product_id": product.pk}), content_type="application/json")
     body = {"contact_phone": "+7 999 000 00 01", "payment_method": "invoice", "consent": True}

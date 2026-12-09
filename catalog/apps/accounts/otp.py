@@ -1,5 +1,6 @@
 import redis
 from django.conf import settings
+from django.utils import timezone
 
 from .constans import (
     OTP_ATTEMPTS_KEY,
@@ -7,8 +8,11 @@ from .constans import (
     OTP_IP_KEY,
     OTP_KEY,
     OTP_MAX_ATTEMPTS,
+    OTP_PHONE_DAILY_LIMIT,
+    OTP_PHONE_DAY_KEY,
     OTP_RESEND_COOLDOWN,
     OTP_RESEND_KEY,
+    OTP_TOTAL_KEY,
     OTP_TTL,
 )
 from .sms import check_otp, send_otp
@@ -34,6 +38,34 @@ def ip_limit_exceeded(ip: str) -> bool:
     if count == 1:
         redis_client.expire(key, 3600)
     return count > OTP_IP_HOURLY_LIMIT
+
+
+def _count(key: str, ttl: int) -> int:
+    count = redis_client.incr(key)
+    if count == 1:
+        redis_client.expire(key, ttl)
+    return count
+
+
+def phone_daily_limit_exceeded(phone: str) -> bool:
+    """Считает запрос кода на номер; True — суточный лимит номера исчерпан."""
+    return _count(OTP_PHONE_DAY_KEY.format(phone=phone), 24 * 3600) > OTP_PHONE_DAILY_LIMIT
+
+
+def total_daily_limit_exceeded() -> bool:
+    """Считает SMS за сутки по Москве; на первом превышении — сообщение в Telegram."""
+    from apps.orders.telegram import send_telegram
+
+    limit = settings.SMS_DAILY_LIMIT
+    if not limit:
+        return False
+    count = _count(OTP_TOTAL_KEY.format(date=f"{timezone.localdate():%Y%m%d}"), 2 * 24 * 3600)
+    if count == limit + 1:
+        send_telegram(
+            f"Вход по SMS остановлен до полуночи: за сутки запрошено {limit} кодов (SMS_DAILY_LIMIT). "
+            "Если это не наплыв клиентов — кто-то накручивает SMS. Поднять лимит: SMS_DAILY_LIMIT в .env"
+        )
+    return count > limit
 
 
 def send_and_store_otp(phone: str) -> None:

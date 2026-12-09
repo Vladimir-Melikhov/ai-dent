@@ -8,8 +8,10 @@ from .otp import (
     OTP_LOCKED,
     OTP_OK,
     ip_limit_exceeded,
+    phone_daily_limit_exceeded,
     resend_wait_seconds,
     send_and_store_otp,
+    total_daily_limit_exceeded,
     verify_otp,
 )
 from .sms import SmsError
@@ -54,6 +56,11 @@ def request_code(request):
         return JsonResponse({"error": f"Повторно запросить код можно через {wait} сек"}, status=429)
     if ip_limit_exceeded(get_client_ip(request)):
         return JsonResponse({"error": "Слишком много запросов. Попробуйте позже"}, status=429)
+    if phone_daily_limit_exceeded(phone):
+        return JsonResponse({"error": "На этот номер сегодня отправлено слишком много кодов. Попробуйте завтра"},
+                            status=429)
+    if total_daily_limit_exceeded():
+        return JsonResponse({"error": "Вход по SMS временно недоступен. Попробуйте позже"}, status=503)
 
     try:
         send_and_store_otp(phone)

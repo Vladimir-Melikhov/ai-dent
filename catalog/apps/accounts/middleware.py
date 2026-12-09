@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
@@ -39,6 +40,7 @@ class AnonymousSessionMiddleware:
                 str(request.anon_session.session_id),
                 max_age=60 * 60 * 24 * 365,
                 httponly=True,
+                secure=not settings.DEBUG,
                 samesite="Lax",
             )
         return response

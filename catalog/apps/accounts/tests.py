@@ -203,6 +203,30 @@ def test_notificore_unavailable_on_verify(client, redis_client, notificore):
     assert response.json()["error"] == "Не удалось проверить код. Попробуйте ещё раз"
 
 
+def test_sms_codes_per_phone_per_day(client, redis_client, notificore):
+    """На один номер — не больше 5 кодов в сутки: перебор 4-значного кода растягивается на годы."""
+    from .constans import OTP_RESEND_KEY
+
+    for _ in range(5):
+        assert request_code(client).status_code == 200
+        redis_client.delete(OTP_RESEND_KEY.format(phone="+79060608801"))  # без минутной паузы
+    response = request_code(client)
+    assert response.status_code == 429 and "завтра" in response.json()["error"]
+    assert request_code(client, "+79060608802").status_code == 200  # другой номер — можно
+
+
+def test_sms_daily_limit_for_whole_site(client, redis_client, notificore, settings, monkeypatch):
+    """Накрутка SMS с разных IP упирается в суточный лимит сайта; владельцу — одно сообщение в Telegram."""
+    from apps.orders import telegram
+
+    sent = []
+    monkeypatch.setattr(telegram, "send_telegram", lambda text: sent.append(text) or True)
+    settings.SMS_DAILY_LIMIT = 2
+    assert [request_code(client, f"+7906060880{i}").status_code for i in range(1, 5)] == [200, 200, 503, 503]
+    assert len([c for c in notificore.calls if c[0] == "/2fa/authentications/otp"]) == 2
+    assert len(sent) == 1 and "SMS_DAILY_LIMIT" in sent[0]
+
+
 def test_no_sms_provider(client, redis_client, settings):
     settings.SMS_PROVIDER = ""
 
@@ -252,3 +276,15 @@ def test_admin_login_form_accepts_eight(client):
     get_user_model().objects.create_superuser("+71703097097", "pass-12345")
     response = client.post("/admin/login/", {"username": "81703097097", "password": "pass-12345"})
     assert response.status_code == 302 and "_auth_user_id" in client.session  # вошёл, ошибки формы нет
+
+
+@pytest.mark.django_db
+def test_admin_login_attempts_limited(client):
+    """Пароль к админке не перебрать: после 5 неудачных попыток вход закрыт на 15 минут даже с верным паролем."""
+    from django.contrib.auth import get_user_model
+
+    get_user_model().objects.create_superuser("+71703097097", "pass-12345")
+    for _ in range(5):
+        client.post("/admin/login/", {"username": "81703097097", "password": "wrong"})
+    response = client.post("/admin/login/", {"username": "+7 170 309 70 97", "password": "pass-12345"})
+    assert "_auth_user_id" not in client.session and "Слишком много попыток" in response.content.decode()

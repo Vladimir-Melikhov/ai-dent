@@ -15,6 +15,17 @@ def _no_external_notifications(settings):
     settings.SMS_PROVIDER = "console"
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Счётчики лимитов живут в Redis час и сутки: без сброса заказы и входы одного теста упираются в лимит другого."""
+    from apps.chat.services import redis_client
+
+    for pattern in ("orders:*", "otp:*", "panel:login:*"):
+        keys = list(redis_client.scan_iter(pattern))
+        if keys:
+            redis_client.delete(*keys)
+
+
 @pytest.fixture
 def redis_client():
     from apps.chat.services import redis_client

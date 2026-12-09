@@ -74,6 +74,8 @@ UNFOLD = {
     "SITE_HEADER": "Ai-Dent",
     "SITE_SUBHEADER": "Панель управления",
     "SITE_SYMBOL": "medical_services",
+    # Форма входа с лимитом попыток (как у панели)
+    "LOGIN": {"form": "apps.accounts.admin_login.ThrottledLoginForm"},
 
     "SHOW_HISTORY": True,
     "SHOW_VIEW_ON_SITE": False,
@@ -358,6 +360,8 @@ SMS_PROVIDER = env("SMS_PROVIDER", default="console" if DEBUG else "")
 SMS_API_KEY = env("SMS_API_KEY", default="")
 SMS_SENDER = env("SMS_SENDER", default="")
 SMS_TEMPLATE_ID = env("SMS_TEMPLATE_ID", default="")
+# SMS с кодами входа за сутки на весь сайт; 0 — без ограничения
+SMS_DAILY_LIMIT = int(env("SMS_DAILY_LIMIT", default="100"))
 
 # Ссылка на оплату в событии order_confirmed — после подключения провайдера
 PAYMENT_LINK_ENABLED = env("PAYMENT_LINK_ENABLED", default="False") == "True"

@@ -1,6 +1,7 @@
 import logging
 from decimal import Decimal
 
+import redis
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
@@ -9,7 +10,8 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from apps.accounts.utils import get_owner_filter, normalize_phone, parse_json_body
+from apps.accounts.otp import redis_client
+from apps.accounts.utils import get_client_ip, get_owner_filter, normalize_phone, parse_json_body
 from apps.catalog.models import Product
 from .models import MAX_ITEM_QUANTITY, CartItem, Order, OrderStatusHistory
 from .services import (
@@ -25,6 +27,34 @@ MAX_REQUISITES_LENGTH = 1000
 # По счёту и по СБП (ссылку владелец вставляет при подтверждении). Оплата картой пока выключена:
 # включить здесь, в checkout.html и в форме заказа в чате после интеграции провайдера (+ касса 54-ФЗ)
 ENABLED_PAYMENT_METHODS = {Order.PaymentMethod.INVOICE, Order.PaymentMethod.SBP}
+
+# Заказ шлёт письмо на указанный клиентом адрес и сообщение в Telegram: без лимита сайт можно
+# превратить в рассылку спама с нашего ящика. Считаются только созданные заказы
+ORDER_IP_LIMIT = 10     # заказов в час с одного IP
+ORDER_OWNER_LIMIT = 5   # заказов в час от одной сессии или аккаунта
+ORDER_LIMIT_TEXT = "Слишком много заказов подряд. Попробуйте через час или напишите нам"
+
+
+def _order_limit_keys(request, owner) -> list[tuple[str, int]]:
+    owner_key = f"u{owner['user'].pk}" if "user" in owner else f"s{owner['session'].pk}"
+    return [(f"orders:ip:{get_client_ip(request)}", ORDER_IP_LIMIT), (f"orders:owner:{owner_key}", ORDER_OWNER_LIMIT)]
+
+
+def _order_limit_reached(request, owner) -> bool:
+    try:
+        return any(int(redis_client.get(key) or 0) >= limit for key, limit in _order_limit_keys(request, owner))
+    except redis.RedisError:
+        logger.exception("Redis недоступен: лимит заказов не проверен")
+        return False
+
+
+def _count_order(request, owner) -> None:
+    try:
+        for key, _ in _order_limit_keys(request, owner):
+            if redis_client.incr(key) == 1:
+                redis_client.expire(key, 3600)
+    except redis.RedisError:
+        logger.exception("Redis недоступен: заказ не учтён в лимите")
 
 
 def _bad_request(message):
@@ -208,6 +238,8 @@ def checkout(request):
     version = data.get("cart_version")
     if not isinstance(version, str) or not version:
         return _bad_request("Обновите страницу и оформите заказ ещё раз")
+    if _order_limit_reached(request, owner):
+        return JsonResponse({"error": ORDER_LIMIT_TEXT}, status=429)
     try:
         order = create_order_from_cart(
             owner,
@@ -222,6 +254,7 @@ def checkout(request):
     except CartInvalid as error:
         return _bad_request(str(error))
 
+    _count_order(request, owner)
     # Счёт выставляется при подтверждении менеджером, а не здесь
     # письмо и telegram — только после успешного коммита заказа
     transaction.on_commit(lambda: _send_order_notifications(order.pk))
@@ -394,6 +427,8 @@ def chat_order(request):
         return _bad_request("Корзина пуста")
     if not isinstance(version, str) or not version:
         return _bad_request("Обновите форму и оформите заказ ещё раз")
+    if _order_limit_reached(request, owner):
+        return JsonResponse({"error": ORDER_LIMIT_TEXT}, status=429)
 
     conversation = current_conversation(owner)
     try:
@@ -407,6 +442,7 @@ def chat_order(request):
     except CartInvalid as error:
         return _bad_request(str(error))
 
+    _count_order(request, owner)
     if conversation:
         # В диалог — только номер и сумма: данные покупателя модели не нужны
         add_event(conversation, Message.EventType.ORDER_CREATED,
