@@ -260,14 +260,16 @@ def test_import_file_is_valid_and_dry_run_writes_nothing(lercher_reference):
     assert validate(data) == []
     out = io.StringIO()
     call_command("import_products", "--dry-run", stdout=out)
-    assert f"создан — {len(data['products'])}" in out.getvalue()
-    assert Product.objects.count() == 1
+    assert f"создан — {len(data['products'])}, обновлён — 0, перенесён — 1" in out.getvalue()
+    assert Product.objects.count() == 1 and Category.objects.count() == 1
+    assert Product.objects.get().category == lercher_reference.category
 
 
 def test_import_one_loupe_like_reference(lercher_reference):
     call_command("import_products", "--only", TC_VIEW, stdout=io.StringIO())
     product = Product.objects.get(slug=TC_VIEW)
-    assert product.brand == lercher_reference.brand and product.category == lercher_reference.category
+    assert product.brand == lercher_reference.brand
+    assert (product.category.name, product.category.parent) == ("Бинокулярные лупы", lercher_reference.category)
     assert product.price_rub == Decimal("106000") and product.stock_qty == 35 and product.is_active
     assert list(product.characteristics) == ["Оптика", "Рабочие параметры", "Гарантия и комплектация",
                                              "Конструкция и аксессуары"]
@@ -324,4 +326,104 @@ def test_import_bad_file_loads_nothing(lercher_reference, tmp_path):
     ]}), encoding="utf-8")
     with pytest.raises(CommandError, match="Нет такого"):
         call_command("import_products", str(bad), stdout=io.StringIO())
+    assert Product.objects.count() == 1
+
+
+def data_file(name: str) -> str:
+    from .management.commands.import_products import DEFAULT_FILE
+
+    return str(DEFAULT_FILE.parent / name)
+
+
+OPTIKA_FILE = data_file("optika.json")
+SECOND_FILE = data_file("mikroskopy-ustanovki-skanery.json")
+
+
+def test_import_sorts_optics_into_subcategories(lercher_reference):
+    """Лупы, осветители и микроскопы — в подкатегориях «Оптики», товар с прода переносится из раздела move."""
+    optics = lercher_reference.category
+    out = io.StringIO()
+    call_command("import_products", stdout=out)
+    assert "перенесён: Бинокулярная лупа TTL XC-View 2.8 — из «Оптика» в «Оптика / Бинокулярные лупы»" in out.getvalue()
+    assert "пропущен (нет на сайте): carl-zeiss-extaro-300-essential" in out.getvalue()
+    children = list(optics.children.order_by("sort_order").values_list("name", "slug"))
+    assert children == [("Бинокулярные лупы", "binokulyarnye-lupy"), ("Осветители", "osvetiteli"),
+                        ("Микроскопы", "mikroskopy")]
+    counts = {c.name: c.products.count() for c in optics.children.all()}
+    assert counts == {"Бинокулярные лупы": 13, "Осветители": 4, "Микроскопы": 3}
+    assert not optics.products.exists() and "не разложен" not in out.getvalue()
+
+    # Повторный запуск ничего не меняет
+    out = io.StringIO()
+    call_command("import_products", stdout=out)
+    assert "Готово: создан — 0, обновлён — 0, перенесён — 0, пропущен — 23"  # 19 из файла и 4 из move in out.getvalue()
+
+
+def test_import_moves_existing_product_and_warns_about_leftovers(lercher_reference):
+    """Товар, загруженный раньше прямо в «Оптику», при повторной загрузке переезжает; лишнее в «Оптике» — предупреждение."""
+    call_command("import_products", "--only", TC_VIEW, stdout=io.StringIO())
+    Product.objects.filter(slug=TC_VIEW).update(category=lercher_reference.category, price=Decimal("99000"))
+    Product.objects.create(name="Насадка неизвестная", brand=lercher_reference.brand,
+                           category=lercher_reference.category, price=Decimal("1"))
+
+    out = io.StringIO()
+    call_command("import_products", "--only", TC_VIEW, stdout=out)
+    product = Product.objects.get(slug=TC_VIEW)
+    assert product.category.name == "Бинокулярные лупы" and product.price == Decimal("99000")  # остальное не тронуто
+    assert "перенесён — 1" in out.getvalue()
+    assert "не разложен: Бинокулярная лупа TTL XC-View 2.8" in out.getvalue()  # не в --only, остался в «Оптике»
+    assert "не разложен: Насадка неизвестная" in out.getvalue()
+
+
+def test_import_second_file_microscopes_units_scanners(lercher_reference):
+    import json
+
+    from .management.commands.import_products import validate
+
+    with open(SECOND_FILE, encoding="utf-8") as f:
+        data = json.load(f)
+    assert validate(data) == []
+    out = io.StringIO()
+    call_command("import_products", OPTIKA_FILE, SECOND_FILE, "--dry-run", stdout=out)
+    assert "Было бы: создан — 45, обновлён — 0, перенесён — 1" in out.getvalue()
+
+    call_command("import_products", SECOND_FILE, "--only", "alltion-am-5000vfr-fora", "--only",
+                 "sirona-intego-vlazhnaya-aspiraciya", "--only", "intraoralnyy-skaner-shining-3d-aoralscan-3",
+                 stdout=io.StringIO())
+    scope = Product.objects.get(slug="alltion-am-5000vfr-fora")
+    assert (scope.category.name, scope.category.parent) == ("Микроскопы", lercher_reference.category)
+    assert scope.brand.country == "Китай" and scope.price_rub == Decimal("1518000") and not scope.is_loupe
+    unit = Product.objects.get(slug="sirona-intego-vlazhnaya-aspiraciya")
+    assert unit.category.name == "Установки" and unit.category.parent is None
+    assert unit.price_rub == Decimal("1205400") and unit.brand.name == "Dentsply Sirona"
+    assert list(unit.characteristics) == ["Модуль врача", "Модуль ассистента", "Гарантия и комплектация",
+                                          "Конструкция и аксессуары"]
+    scanner = Product.objects.get(slug="intraoralnyy-skaner-shining-3d-aoralscan-3")
+    assert scanner.category.name == "Цифровое оборудование" and scanner.stock_qty == 0 and not scanner.in_stock
+    # Порядок групп — как в файле: Postgres хранит ключи jsonb по длине, названия подобраны под это
+    scanner.refresh_from_db()
+    assert list(scanner.characteristics) == ["Сканирование", "Рабочие параметры", "Программы и аксессуары",
+                                             "Гарантия и комплектация"]
+    assert not scanner.content_blocks.exists()
+
+
+def test_import_every_card_keeps_group_order_in_postgres(lercher_reference):
+    """Все карточки обоих файлов: после сохранения в базу группы «Главного о товаре» идут в том же порядке, что в файле."""
+    import json
+
+    call_command("import_products", OPTIKA_FILE, SECOND_FILE, stdout=io.StringIO())
+    for name in (OPTIKA_FILE, SECOND_FILE):
+        with open(name, encoding="utf-8") as f:
+            data = json.load(f)
+        for item in data["products"]:
+            product = Product.objects.get(slug=item["slug"])
+            assert list(product.characteristics) == list(item["characteristics"]), item["slug"]
+            assert product.category.parent is not None or "/" not in item["category"]
+
+
+def test_import_same_slug_in_two_files_is_an_error(lercher_reference, tmp_path):
+    from django.core.management.base import CommandError
+
+    with pytest.raises(CommandError, match="есть в нескольких файлах"):
+        call_command("import_products", OPTIKA_FILE, OPTIKA_FILE, stdout=io.StringIO())
     assert Product.objects.count() == 1

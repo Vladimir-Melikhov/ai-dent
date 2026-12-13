@@ -159,7 +159,8 @@ function buildSidebarCategories(categories) {
 
     const a = document.createElement("a");
     a.href = "#";
-    a.className = "catalog-category";
+    // Подкатегория (лупы, осветители, микроскопы в «Оптике») — с отступом под своей категорией
+    a.className = c.parent_id ? "catalog-category catalog-category--sub" : "catalog-category";
     a.dataset.category = String(slug);
     a.innerHTML = `
       <span>${escapeHTML(name || slug)}</span>
@@ -205,7 +206,7 @@ async function initFilters() {
 
         const o = document.createElement("option");
         o.value = slug;
-        o.textContent = name;
+        o.textContent = c.parent_id ? `— ${name}` : name;
         cSel.appendChild(o);
       });
     }

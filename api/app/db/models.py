@@ -33,6 +33,7 @@ class Category(Base):
     name: Mapped[str]
     slug: Mapped[str]
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("catalog_category.id"))
+    sort_order: Mapped[int] = mapped_column(default=0)
 
     products: Mapped[list["Product"]] = relationship(back_populates="category")
 

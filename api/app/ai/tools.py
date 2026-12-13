@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..chat.owner import Owner
+from ..db.categories import with_subcategories
 from ..db.models import Brand, Category, Conversation, Product, Quote
 from ..schemas.catalog import ProductListItemOut
 from . import cart
@@ -455,6 +456,18 @@ async def run_overview(ctx: ToolContext, args: OverviewArgs) -> ToolOutput:
         .group_by(Category.id).order_by(Category.name)
     )).all()
     names = {row[0]: row[1] for row in stats}
+    parents = {row[0]: row[3] for row in stats}
+    # У верхней категории — товары и цены вместе с подкатегориями: «Оптика» не пустая, если лупы лежат глубже
+    totals = {cid: [count, low, high] for cid, _, _, _, count, low, high in stats}
+    for cid, _, _, _, count, low, high in stats:
+        parent, seen = parents.get(cid), {cid}
+        while parent is not None and parent in totals and parent not in seen:
+            seen.add(parent)
+            total = totals[parent]
+            total[0] += count
+            total[1] = low if total[1] is None else (total[1] if low is None else min(total[1], low))
+            total[2] = high if total[2] is None else (total[2] if high is None else max(total[2], high))
+            parent = parents.get(parent)
     brands = (await ctx.session.execute(
         select(Brand.name, Brand.slug, Brand.country, func.count(Product.id))
         .outerjoin(Product, (Product.brand_id == Brand.id) & Product.is_active.is_(True))
@@ -462,9 +475,9 @@ async def run_overview(ctx: ToolContext, args: OverviewArgs) -> ToolOutput:
     )).all()
     return ToolOutput({
         "categories": [
-            {"name": name, "slug": slug, "parent": names.get(parent), "products": count,
-             "price_rub_from": money(low), "price_rub_to": money(high)}
-            for _, name, slug, parent, count, low, high in stats
+            {"name": name, "slug": slug, "parent": names.get(parent), "products": totals[cid][0],
+             "price_rub_from": money(totals[cid][1]), "price_rub_to": money(totals[cid][2])}
+            for cid, name, slug, parent, *_ in stats
         ],
         "brands": [{"name": n, "slug": s, "country": c, "products": count} for n, s, c, count in brands],
     })
@@ -494,7 +507,9 @@ async def run_search(ctx: ToolContext, args: SearchArgs) -> ToolOutput:
         .where(Product.is_active.is_(True))
     )
     if args.category:
-        base = base.where(_match(Category.slug, Category.name, args.category))
+        # «Оптика» находит и лупы с микроскопами из её подкатегорий
+        base = base.where(Product.category_id.in_(
+            with_subcategories(_match(Category.slug, Category.name, args.category))))
     if args.brand:
         base = base.where(_match(Brand.slug, Brand.name, args.brand))
     if args.price_min is not None:

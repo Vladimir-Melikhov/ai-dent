@@ -701,6 +701,21 @@
   transform: translateY(-50%);
 }
 
+/* Подкатегория: лупы, осветители, микроскопы под «Оптикой» */
+.catalog-category--sub {
+  min-height: 34px;
+  padding-left: 28px;
+  font-size: 12.5px;
+}
+
+.catalog-category--sub:hover {
+  padding-left: 32px;
+}
+
+.catalog-category--sub.catalog-category--active::before {
+  left: 14px;
+}
+
 .catalog-category strong {
   color: #a3adb6;
   font-size: 11px;

@@ -1,0 +1,61 @@
+"""Подкатегории: товары из «Оптика / Микроскопы» и «Оптика / Бинокулярные лупы» находятся и по «Оптике»."""
+
+import pytest
+
+from .conftest import admin_sql
+from .test_tools import names, run_tool
+
+
+@pytest.fixture
+def optics(catalog):
+    """«Оптика» сверху, микроскопы и лупы из фикстуры catalog — её подкатегории."""
+    tag = catalog["tag"]
+    parent = admin_sql("INSERT INTO catalog_category(name, slug, sort_order) VALUES ($1, $2, 0) RETURNING id",
+                       f"Оптика {tag}", f"optika-{tag}", fetch=True)[0]["id"]
+    loupes = admin_sql("SELECT category_id FROM catalog_product WHERE id = $1", catalog["loupe"], fetch=True)[0]["category_id"]
+    # Лупы — первыми, как в админке: порядок подкатегорий задаёт sort_order, а не название
+    admin_sql("UPDATE catalog_category SET parent_id = $1, sort_order = 1 WHERE id = $2", parent, loupes)
+    admin_sql("UPDATE catalog_category SET parent_id = $1, sort_order = 2 WHERE id = $2", parent, catalog["category"])
+    yield {"id": parent, "slug": f"optika-{tag}", "loupes": loupes}
+    admin_sql("UPDATE catalog_category SET parent_id = NULL WHERE parent_id = $1", parent)
+    admin_sql("DELETE FROM catalog_category WHERE id = $1", parent)
+
+
+def test_products_of_parent_category_include_subcategories(client, catalog, optics):
+    response = client.get("/api/catalog/products", params={"category": optics["slug"], "page_size": 50})
+    assert response.status_code == 200
+    found = {item["id"] for item in response.json()["items"]}
+    assert found == {catalog["extaro"], catalog["pico"], catalog["loupe"], catalog["usd"]}  # снятый не виден
+    assert response.json()["total"] == 4
+
+    only_loupes = client.get("/api/catalog/products", params={"category": f"lupy-{catalog['tag']}"}).json()
+    assert [item["id"] for item in only_loupes["items"]] == [catalog["loupe"]]
+
+
+def test_categories_list_is_a_tree(client, catalog, optics):
+    tag = catalog["tag"]
+    categories = client.get("/api/catalog/categories").json()
+    ours = [c for c in categories if c["slug"].endswith(tag)]
+    assert [(c["slug"], c["parent_id"]) for c in ours] == [
+        (f"optika-{tag}", None),
+        (f"lupy-{tag}", optics["id"]),
+        (f"mikroskopy-{tag}", optics["id"]),
+    ]
+    # Подкатегории идут сразу за своей категорией, а не по алфавиту среди всех
+    position = [c["slug"] for c in categories].index(f"optika-{tag}")
+    assert [c["slug"] for c in categories[position:position + 3]] == [c["slug"] for c in ours]
+
+
+def test_chat_search_and_overview_see_subcategories(catalog, optics):
+    tag = catalog["tag"]
+    found = run_tool("search_products", {"category": f"Оптика {tag}", "limit": 10}).result
+    assert set(names(found)) == {"Микроскоп EXTARO 300", "Микроскоп OPMI Pico", "Лупа Zumax SLF",
+                                 "Микроскоп импортный"}
+    by_slug = run_tool("search_products", {"category": optics["slug"], "query": "лупа", "limit": 10}).result
+    assert names(by_slug) == ["Лупа Zumax SLF"]
+
+    overview = run_tool("catalog_overview", {}).result
+    rows = {c["slug"]: c for c in overview["categories"] if c["slug"].endswith(tag)}
+    assert rows[optics["slug"]]["products"] == 4  # сама «Оптика» пустая, но в подкатегориях — 4 товара
+    assert rows[optics["slug"]]["price_rub_from"] == 48500.0 and rows[optics["slug"]]["price_rub_to"] == 2924329.0
+    assert rows[f"mikroskopy-{tag}"]["products"] == 3 and rows[f"mikroskopy-{tag}"]["parent"] == f"Оптика {tag}"

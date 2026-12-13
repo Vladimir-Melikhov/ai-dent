@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..config import get_settings
+from ..db.categories import tree_order, with_subcategories
 from ..db.engine import get_session
 from ..db.models import Brand, Category, Product
 from ..schemas.catalog import LoupeDemoOut, BrandOut, CategoryOut, ProductDetailOut, ProductListItemOut, ProductPageOut
@@ -27,7 +28,8 @@ def _apply_filters(
 ) -> Select:
     stmt = stmt.where(Product.is_active.is_(True))
     if category:
-        stmt = stmt.join(Product.category).where(Category.slug == category)
+        # Верхняя категория показывает и товары своих подкатегорий: «Оптика» — лупы, осветители, микроскопы
+        stmt = stmt.where(Product.category_id.in_(with_subcategories(Category.slug == category)))
     if brand:
         stmt = stmt.join(Product.brand).where(Brand.slug == brand)
     # Цены сравниваются в рублях: у валютных товаров price — в долларах или евро
@@ -134,8 +136,8 @@ async def loupe_demo(session: AsyncSession) -> LoupeDemoOut | None:
 
 @router.get("/categories", response_model=list[CategoryOut])
 async def list_categories(session: AsyncSession = Depends(get_session)):
-    result = await session.execute(select(Category).order_by(Category.name))
-    return result.scalars().all()
+    result = await session.execute(select(Category))
+    return tree_order(list(result.scalars().all()))
 
 
 @router.get("/brands", response_model=list[BrandOut])

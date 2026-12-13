@@ -14,6 +14,7 @@ class CategoryOut(BaseModel):
     id: int
     name: str
     slug: str
+    parent_id: int | None = None
 
 
 class ProductImageOut(BaseModel):

@@ -1,4 +1,4 @@
-"""Загрузка готовых карточек товаров из файла (по умолчанию apps/catalog/data/optika.json).
+"""Загрузка готовых карточек товаров из файлов (по умолчанию apps/catalog/data/optika.json).
 
 Карточка — как у «Бинокулярная лупа TTL XC-View 2.8»: описание, «Главное о товаре» группами, у луп — блок
 «Подбор оптики» с логотипом бренда (картинка берётся из такого же блока другой лупы этого бренда), блок «Поле обзора»
@@ -8,8 +8,12 @@
     python manage.py import_products --dry-run          # проверить файл и показать, что будет сделано
     python manage.py import_products --only <адрес>     # один товар (адрес — slug из файла)
     python manage.py import_products                    # все товары из файла
+    python manage.py import_products apps/catalog/data/optika.json apps/catalog/data/mikroskopy-ustanovki-skanery.json
 
-Товар с тем же адресом (slug) уже есть — пропускается: правки и фото из админки не трогаются.
+Категория — путь через « / »: «Оптика / Микроскопы». Нет такой категории или подкатегории — создаётся.
+Товар с тем же адресом (slug) уже есть — пропускается: правки и фото из админки не трогаются, только если он лежит
+в другой категории, его переносят в категорию из файла. Раздел move — товары, которых нет в products (заведены
+в админке): «адрес → категория», их только переносят.
 --update перезаписывает у таких товаров всё, кроме фото и других блоков: название, цену, остаток, тексты, параметры лупы.
 Всё в одной транзакции: ошибка в любом товаре — не загружается ничего.
 """
@@ -34,6 +38,12 @@ from apps.catalog.models import (
 DEFAULT_FILE = Path(__file__).resolve().parents[2] / "data" / "optika.json"
 KINDS = {Product.LoupeKind.UNIVERSAL, Product.LoupeKind.INDIVIDUAL}
 REQUIRED = ("slug", "name", "brand", "category", "price", "stock_qty", "description", "characteristics")
+STATUSES = ("создан", "обновлён", "перенесён", "пропущен")
+
+
+def category_path(path: str) -> list[str]:
+    """«Оптика / Микроскопы» → ["Оптика", "Микроскопы"]."""
+    return [part.strip() for part in str(path).split("/")]
 
 
 def number(text: str) -> float:
@@ -61,6 +71,8 @@ def validate(data: dict) -> list[str]:
         if item["slug"] in seen:
             errors.append(f"{where}: адрес повторяется")
         seen.add(item["slug"])
+        if not all(category_path(item["category"])):
+            errors.append(f"{where}: категория «{item['category']}» — названия через « / », без пустых")
         if item["brand"] not in brands and not Brand.objects.filter(name=item["brand"]).exists():
             errors.append(f"{where}: бренда «{item['brand']}» нет ни в базе, ни в разделе brands")
         groups = item["characteristics"]
@@ -77,6 +89,11 @@ def validate(data: dict) -> list[str]:
             errors.append(f"{where}: нет текста «Подбор оптики» для «{item['fitting']}»")
         if item.get("fitting") and loupe is None:
             errors.append(f"{where}: «Подбор оптики» бывает только у лупы")
+    moves = data.get("move", {})
+    if not isinstance(moves, dict) or not all(isinstance(v, str) and all(category_path(v)) for v in moves.values()):
+        errors.append("move: «адрес товара → категория через « / »»")
+    else:
+        errors += [f"move: {slug} уже есть в products — категория берётся оттуда" for slug in moves if slug in seen]
     return errors
 
 
@@ -84,7 +101,8 @@ class Command(BaseCommand):
     help = "Загрузить карточки товаров из файла (по умолчанию — оптика: лупы, осветители, микроскопы)"
 
     def add_arguments(self, parser):
-        parser.add_argument("file", nargs="?", default=str(DEFAULT_FILE), help="JSON с товарами")
+        parser.add_argument("files", nargs="*", default=[str(DEFAULT_FILE)], metavar="file",
+                            help="JSON с товарами, можно несколько")
         parser.add_argument("--only", action="append", default=[], metavar="SLUG",
                             help="загрузить только этот товар (можно повторить)")
         parser.add_argument("--update", action="store_true",
@@ -94,27 +112,38 @@ class Command(BaseCommand):
         parser.add_argument("--dry-run", action="store_true", help="ничего не сохранять, только показать")
 
     def handle(self, *args, **options):
-        path = Path(options["file"])
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise CommandError(f"Не прочитать {path}: {exc}") from exc
-        errors = validate(data)
+        products, moves, errors = [], {}, []  # products — пары (товар, его файл): brands и fitting у каждого файла свои
+        for name in options["files"]:
+            path = Path(name)
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise CommandError(f"Не прочитать {path}: {exc}") from exc
+            errors += [f"{path.name}: {error}" for error in validate(data)]
+            if isinstance(data.get("products"), list):
+                products += [(item, data) for item in data["products"]]
+            if isinstance(data.get("move"), dict):
+                moves.update(data["move"])
+        slugs = [item.get("slug") for item, _ in products]
+        errors += [f"адрес {slug} есть в нескольких файлах" for slug in sorted({s for s in slugs if slugs.count(s) > 1})]
+        errors += [f"move: {slug} уже есть в products другого файла" for slug in moves if slug in slugs]
         if errors:
             raise CommandError("Файл с ошибками, ничего не загружено:\n  " + "\n  ".join(errors))
 
-        products = data["products"]
         if options["only"]:
-            unknown = set(options["only"]) - {p["slug"] for p in products}
+            unknown = set(options["only"]) - set(slugs) - set(moves)
             if unknown:
                 raise CommandError(f"Нет в файле: {', '.join(sorted(unknown))}")
-            products = [p for p in products if p["slug"] in options["only"]]
+            products = [(item, data) for item, data in products if item["slug"] in options["only"]]
+            moves = {slug: path for slug, path in moves.items() if slug in options["only"]}
 
-        counts = {"создан": 0, "обновлён": 0, "пропущен": 0}
+        counts = dict.fromkeys(STATUSES, 0)
         with transaction.atomic():
-            for item in products:
-                status = self.load(item, data, options)
-                counts[status] += 1
+            for item, data in products:
+                counts[self.load(item, data, options)] += 1
+            for slug, path in moves.items():
+                counts[self.move(slug, path)] += 1
+            self.warn_left_in_parents()
             if options["dry_run"]:
                 transaction.set_rollback(True)
 
@@ -125,6 +154,8 @@ class Command(BaseCommand):
     def load(self, item: dict, data: dict, options) -> str:
         product = Product.objects.filter(slug=item["slug"]).first()
         if product and not options["update"]:
+            if product.category_id != self.category(item["category"]).id:
+                return self.move(product.slug, item["category"])
             self.stdout.write(f"  пропущен (уже есть): {item['name']}")
             return "пропущен"
         created = product is None
@@ -166,9 +197,42 @@ class Command(BaseCommand):
         brand = Brand.objects.filter(name=name).first()
         return brand or Brand.objects.create(name=name, country=countries.get(name) or None)
 
-    def category(self, name: str) -> Category:
-        category = Category.objects.filter(name=name, parent__isnull=True).first()
-        return category or Category.objects.create(name=name)
+    def category(self, path: str) -> Category:
+        """Категория по пути «Оптика / Микроскопы»; недостающие создаются, подкатегория — в конец списка родителя."""
+        parent = None
+        for name in category_path(path):
+            category = Category.objects.filter(name=name, parent=parent).first()
+            if category is None:
+                last = Category.objects.filter(parent=parent).order_by("-sort_order").first() if parent else None
+                category = Category.objects.create(name=name, parent=parent,
+                                                   sort_order=last.sort_order + 1 if last else 0)
+            parent = category
+        return parent
+
+    def move(self, slug: str, path: str) -> str:
+        """Перенести товар в категорию, остальное в нём не трогать."""
+        product = Product.objects.filter(slug=slug).select_related("category").first()
+        if product is None:
+            self.stdout.write(f"  пропущен (нет на сайте): {slug}")
+            return "пропущен"
+        category = self.category(path)
+        if product.category_id == category.id:
+            self.stdout.write(f"  пропущен (уже в «{path}»): {product.name}")
+            return "пропущен"
+        old = product.category.name
+        product.category = category
+        product.save(update_fields=["category", "updated_at"])
+        self.stdout.write(f"  перенесён: {product.name} — из «{old}» в «{path}»")
+        return "перенесён"
+
+    def warn_left_in_parents(self):
+        """Товары, оставшиеся в категории, у которой есть подкатегории, — скорее всего, их забыли разложить."""
+        left = (Product.objects.filter(category__children__isnull=False).distinct()
+                .select_related("category").order_by("category__name", "name"))
+        for product in left:
+            self.stdout.write(self.style.WARNING(
+                f"  не разложен: {product.name} (/product/{product.slug}/) — лежит в «{product.category.name}», "
+                "а у неё есть подкатегории"))
 
     def loupe_rows(self, product: Product, loupe: dict | None):
         """Увеличения, расстояния, оправы и межзрачковое — заново из файла, порядок как в админке."""
