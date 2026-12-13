@@ -1,6 +1,7 @@
 """Курсы ЦБ и цена в рублях."""
 
 import datetime
+import io
 from decimal import Decimal
 from unittest import mock
 
@@ -228,3 +229,99 @@ def test_new_content_block_defaults_to_description(eur_product):
 
     block = ProductContentBlock.objects.create(product=eur_product, title="Описание")
     assert block.block_type == "text" and block.get_block_type_display() == "Описание"
+
+
+# ---- Загрузка карточек из файла: manage.py import_products ----
+
+TC_VIEW = "binokulyarnaya-lupa-ttl-tc-view-25"
+
+
+@pytest.fixture
+def lercher_reference():
+    """Как на проде: XC-View 2.8 с блоком «Подбор оптики» и логотипом бренда."""
+    from .models import ProductContentBlock
+
+    brand = Brand.objects.create(name="I.C. Lercher", country="Германия")
+    category = Category.objects.create(name="Оптика")
+    product = Product.objects.create(name="Бинокулярная лупа TTL XC-View 2.8", brand=brand, category=category,
+                                     price=Decimal("160000"), stock_qty=35, is_loupe=True)
+    block = ProductContentBlock(product=product, block_type="fitting", title="Подбор оптики")
+    block.image.name = "content/lercher-logo.webp"
+    block.save()
+    return product
+
+
+def test_import_file_is_valid_and_dry_run_writes_nothing(lercher_reference):
+    import json
+
+    from .management.commands.import_products import DEFAULT_FILE, validate
+
+    data = json.loads(DEFAULT_FILE.read_text(encoding="utf-8"))
+    assert validate(data) == []
+    out = io.StringIO()
+    call_command("import_products", "--dry-run", stdout=out)
+    assert f"создан — {len(data['products'])}" in out.getvalue()
+    assert Product.objects.count() == 1
+
+
+def test_import_one_loupe_like_reference(lercher_reference):
+    call_command("import_products", "--only", TC_VIEW, stdout=io.StringIO())
+    product = Product.objects.get(slug=TC_VIEW)
+    assert product.brand == lercher_reference.brand and product.category == lercher_reference.category
+    assert product.price_rub == Decimal("106000") and product.stock_qty == 35 and product.is_active
+    assert list(product.characteristics) == ["Оптика", "Рабочие параметры", "Гарантия и комплектация",
+                                             "Конструкция и аксессуары"]
+    assert product.loupe_data() == {"kind": "individual", "options": [{"zoom": "2.5×", "field": "90–110 мм"}],
+                                    "distances": ["360 мм", "420 мм"], "frames": [], "ask_ipd": True, "ipds": []}
+    assert product.loupe_demo and product.loupe_optics == "Галилеевская" and product.loupe_mount == "TTL"
+    block = product.content_blocks.get()
+    assert (block.block_type, block.title, block.subtitle) == ("fitting", "Подбор оптики",
+                                                               "Всего два параметра для точной посадки")
+    assert block.image.name == "content/lercher-logo.webp"  # логотип — тот же файл, что у XC-View 2.8
+    assert Product.objects.count() == 2
+
+
+def test_import_skips_existing_and_update_keeps_photos(lercher_reference, settings, tmp_path):
+    from .models import ProductImage
+
+    settings.MEDIA_ROOT = tmp_path
+    call_command("import_products", "--only", TC_VIEW, stdout=io.StringIO())
+    product = Product.objects.get(slug=TC_VIEW)
+    ProductImage.objects.create(product=product, image=_upload((800, 800)))
+    Product.objects.filter(pk=product.pk).update(price=Decimal("99000"))
+
+    out = io.StringIO()
+    call_command("import_products", "--only", TC_VIEW, stdout=out)
+    assert "пропущен" in out.getvalue()
+    assert Product.objects.get(pk=product.pk).price == Decimal("99000")
+
+    call_command("import_products", "--only", TC_VIEW, "--update", stdout=io.StringIO())
+    product.refresh_from_db()
+    assert product.price == Decimal("106000") and product.images.count() == 1
+    assert product.content_blocks.count() == 1 and product.loupe_options.count() == 1
+
+
+def test_import_microscope_and_light_have_no_fitting_block(lercher_reference):
+    call_command("import_products", "--only", "carl-zeiss-extaro-300-premium", "--only", "osvetitel-hl8200-zumax",
+                 stdout=io.StringIO())
+    for slug in ("carl-zeiss-extaro-300-premium", "osvetitel-hl8200-zumax"):
+        product = Product.objects.get(slug=slug)
+        assert not product.is_loupe and not product.content_blocks.exists() and not product.loupe_options.exists()
+    assert Brand.objects.get(name="Zumax").country == "Китай"
+
+
+def test_import_bad_file_loads_nothing(lercher_reference, tmp_path):
+    import json
+
+    from django.core.management.base import CommandError
+
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps({"brands": {}, "fitting": {}, "products": [
+        {"slug": "a", "name": "А", "brand": "I.C. Lercher", "category": "Оптика", "price": 1, "stock_qty": 1,
+         "description": "x", "characteristics": {"Оптика": ["x"]}},
+        {"slug": "b", "name": "Б", "brand": "Нет такого", "category": "Оптика", "price": 1, "stock_qty": 1,
+         "description": "x", "characteristics": {"Оптика": ["x"]}, "fitting": "individual"},
+    ]}), encoding="utf-8")
+    with pytest.raises(CommandError, match="Нет такого"):
+        call_command("import_products", str(bad), stdout=io.StringIO())
+    assert Product.objects.count() == 1
