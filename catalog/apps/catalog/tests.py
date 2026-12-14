@@ -237,10 +237,11 @@ TC_VIEW = "binokulyarnaya-lupa-ttl-tc-view-25"
 
 
 @pytest.fixture
-def lercher_reference():
-    """Как на проде: XC-View 2.8 с блоком «Подбор оптики» и логотипом бренда."""
+def lercher_reference(settings, tmp_path):
+    """Как на проде: XC-View 2.8 с блоком «Подбор оптики» и логотипом бренда. Фото из импорта — во временную папку."""
     from .models import ProductContentBlock
 
+    settings.MEDIA_ROOT = tmp_path
     brand = Brand.objects.create(name="I.C. Lercher", country="Германия")
     category = Category.objects.create(name="Оптика")
     product = Product.objects.create(name="Бинокулярная лупа TTL XC-View 2.8", brand=brand, category=category,
@@ -289,7 +290,8 @@ def test_import_skips_existing_and_update_keeps_photos(lercher_reference, settin
     settings.MEDIA_ROOT = tmp_path
     call_command("import_products", "--only", TC_VIEW, stdout=io.StringIO())
     product = Product.objects.get(slug=TC_VIEW)
-    ProductImage.objects.create(product=product, image=_upload((800, 800)))
+    ProductImage.objects.create(product=product, image=_upload((800, 800)))  # фото, добавленное в админке
+    photos = product.images.count()
     Product.objects.filter(pk=product.pk).update(price=Decimal("99000"))
 
     out = io.StringIO()
@@ -299,7 +301,7 @@ def test_import_skips_existing_and_update_keeps_photos(lercher_reference, settin
 
     call_command("import_products", "--only", TC_VIEW, "--update", stdout=io.StringIO())
     product.refresh_from_db()
-    assert product.price == Decimal("106000") and product.images.count() == 1
+    assert product.price == Decimal("106000") and product.images.count() == photos
     assert product.content_blocks.count() == 1 and product.loupe_options.count() == 1
 
 
@@ -356,7 +358,7 @@ def test_import_sorts_optics_into_subcategories(lercher_reference):
     # Повторный запуск ничего не меняет
     out = io.StringIO()
     call_command("import_products", stdout=out)
-    assert "Готово: создан — 0, обновлён — 0, перенесён — 0, пропущен — 23"  # 19 из файла и 4 из move in out.getvalue()
+    assert "Готово: создан — 0, обновлён — 0, перенесён — 0, пропущен — 23" in out.getvalue()  # 19 из файла и 4 из move
 
 
 def test_import_moves_existing_product_and_warns_about_leftovers(lercher_reference):
@@ -427,3 +429,92 @@ def test_import_same_slug_in_two_files_is_an_error(lercher_reference, tmp_path):
     with pytest.raises(CommandError, match="есть в нескольких файлах"):
         call_command("import_products", OPTIKA_FILE, OPTIKA_FILE, stdout=io.StringIO())
     assert Product.objects.count() == 1
+
+
+VISIONX = "binokulyarnaya-lupa-ttl-visionx-30"
+
+
+def test_import_adds_background_free_photos_once(lercher_reference, tmp_path):
+    """Фото из data/photos/<адрес>/ — у нового товара и у загруженного раньше без фото; свои фото товара не трогаются."""
+    from PIL import Image
+
+    from .models import ProductImage
+
+    out = io.StringIO()
+    call_command("import_products", "--only", VISIONX, "--dry-run", stdout=out)
+    assert "[фото: 2]" in out.getvalue() and "фото добавлены у 1" in out.getvalue()
+    assert not ProductImage.objects.exists() and not list(tmp_path.rglob("*.webp"))  # проверка без записи
+
+    call_command("import_products", "--only", VISIONX, stdout=io.StringIO())
+    product = Product.objects.get(slug=VISIONX)
+    images = list(product.images.all())
+    assert [(i.sort_order, i.is_primary, i.alt_text) for i in images] == [(1, True, product.name), (2, False, product.name)]
+    for image in images:
+        assert (tmp_path / image.image.name).exists() and image.image.name.endswith(".webp")
+    assert Image.open(tmp_path / images[0].image.name).mode == "RGBA"  # фон прозрачный
+
+    out = io.StringIO()
+    call_command("import_products", "--only", VISIONX, stdout=out)
+    assert product.images.count() == 2 and "фото добавлены у 0" in out.getvalue()  # второй раз не дублируются
+
+    # Загружен раньше без фото — фото добавляются, остальное не меняется; фото из админки — не трогаются
+    product.images.all().delete()
+    Product.objects.filter(pk=product.pk).update(price=Decimal("99000"))
+    call_command("import_products", "--only", VISIONX, stdout=io.StringIO())
+    assert product.images.count() == 2 and Product.objects.get(pk=product.pk).price == Decimal("99000")
+    product.images.all().delete()
+    ProductImage.objects.create(product=product, image=_upload((800, 800)))
+    call_command("import_products", "--only", VISIONX, stdout=io.StringIO())
+    assert product.images.count() == 1
+
+
+def test_import_extaro_configurations_share_essential_photos(lercher_reference):
+    """Classic Plus и Premium получают те же файлы, что у EXTARO 300 Essential с прода, — без копий."""
+    from .models import ProductImage
+
+    zeiss = Brand.objects.create(name="Carl Zeiss", country="Германия")
+    essential = Product.objects.create(name="Carl Zeiss EXTARO 300 Essential", slug="carl-zeiss-extaro-300-essential",
+                                       brand=zeiss, category=lercher_reference.category, price=Decimal("2000000"))
+    for name in ("products/extaro-1.webp", "products/extaro-2.webp"):
+        image = ProductImage(product=essential, alt_text=essential.name)
+        image.image.name = name
+        image.save()
+
+    out = io.StringIO()
+    call_command("import_products", "--only", "carl-zeiss-extaro-300-classic-plus", "--only",
+                 "carl-zeiss-extaro-300-premium", "--only", "carl-zeiss-extaro-300-essential", stdout=out)
+    for slug in ("carl-zeiss-extaro-300-classic-plus", "carl-zeiss-extaro-300-premium"):
+        product = Product.objects.get(slug=slug)
+        assert [i.image.name for i in product.images.all()] == ["products/extaro-1.webp", "products/extaro-2.webp"]
+        assert {i.alt_text for i in product.images.all()} == {product.name}
+    assert essential.images.count() == 2 and "фото добавлены у 2" in out.getvalue()
+
+    out = io.StringIO()
+    call_command("import_products", "--only", "carl-zeiss-extaro-300-premium", stdout=out)
+    assert Product.objects.get(slug="carl-zeiss-extaro-300-premium").images.count() == 2  # повтор не дублирует
+
+
+def test_photo_folders_belong_to_cards_and_are_transparent():
+    """Каждая папка в data/photos — адрес товара из файлов загрузки, фото — квадратный WebP до 1600 px с прозрачным фоном."""
+    import json
+
+    from PIL import Image
+
+    from .management.commands.import_products import PHOTOS_DIR, photo_files
+
+    slugs = set()
+    for name in (OPTIKA_FILE, SECOND_FILE):
+        with open(name, encoding="utf-8") as f:
+            data = json.load(f)
+        slugs |= {item["slug"] for item in data["products"]}
+        assert not set(data.get("same_photos", {})) & {p.name for p in PHOTOS_DIR.iterdir()}  # или свои, или общие
+    folders = [p for p in PHOTOS_DIR.iterdir() if p.is_dir()]
+    assert folders and {p.name for p in folders} <= slugs
+    for folder in folders:
+        files = photo_files(folder.name)
+        assert [f.stem for f in files] == [str(n) for n in range(1, len(files) + 1)], folder.name
+        for path in files:
+            with Image.open(path) as img:
+                assert (img.format, img.mode) == ("WEBP", "RGBA") and img.width == img.height, path
+                assert 500 <= img.width <= 1600, path  # без растягивания маленьких исходников
+                assert img.getchannel("A").getextrema()[0] == 0, path  # есть прозрачность

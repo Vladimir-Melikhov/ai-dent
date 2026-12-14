@@ -1,5 +1,5 @@
 {
-  "about": "Оптика: лупы I.C. Lercher и Zumax, осветители, микроскопы Carl Zeiss — по подкатегориям «Оптики». Источник — nsella.ru, оформление — как у «Бинокулярная лупа TTL XC-View 2.8» на проде. Фото добавляются вручную в админке. Загрузка: python manage.py import_products",
+  "about": "Оптика: лупы I.C. Lercher и Zumax, осветители, микроскопы Carl Zeiss — по подкатегориям «Оптики». Источник — nsella.ru, оформление — как у «Бинокулярная лупа TTL XC-View 2.8» на проде. Фото без фона — в data/photos/<адрес>/, у EXTARO 300 — общие с Essential. Загрузка: python manage.py import_products",
   "brands": {
     "I.C. Lercher": "Германия",
     "Zumax": "Китай",
@@ -1018,5 +1018,9 @@
     "binokulyarnye-lupy-slf-zumax": "Оптика / Бинокулярные лупы",
     "binokulyarnye-lupy-slt-zumax": "Оптика / Бинокулярные лупы",
     "carl-zeiss-extaro-300-essential": "Оптика / Микроскопы"
+  },
+  "same_photos": {
+    "carl-zeiss-extaro-300-classic-plus": "carl-zeiss-extaro-300-essential",
+    "carl-zeiss-extaro-300-premium": "carl-zeiss-extaro-300-essential"
   }
 }

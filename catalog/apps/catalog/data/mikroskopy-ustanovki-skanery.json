@@ -1,5 +1,5 @@
 {
-  "about": "Микроскопы Alltion (stomart.ru) и Zumax (цены и комплектации — от владельца), установки Sirona Intego (КП N.Sella, РРЦ), интраоральные сканеры (nsella.ru, РРЦ). Оформление — как у эталонной карточки, фото добавляются вручную в админке. Загрузка: python manage.py import_products apps/catalog/data/mikroskopy-ustanovki-skanery.json",
+  "about": "Микроскопы Alltion (stomart.ru) и Zumax (цены и комплектации — от владельца), установки Sirona Intego (КП N.Sella, РРЦ), интраоральные сканеры (nsella.ru, РРЦ). Оформление — как у эталонной карточки, фото без фона — в data/photos/<адрес>/, у двух Intego — общие. Загрузка: python manage.py import_products apps/catalog/data/mikroskopy-ustanovki-skanery.json",
   "brands": {
     "Alltion": "Китай",
     "Zumax": "Китай",
@@ -1013,5 +1013,8 @@
       },
       "source": "https://www.nsella.ru/product/intraoralnyy_skaner_primescan_ac_/"
     }
-  ]
+  ],
+  "same_photos": {
+    "sirona-intego-suhaya-aspiraciya": "sirona-intego-vlazhnaya-aspiraciya"
+  }
 }

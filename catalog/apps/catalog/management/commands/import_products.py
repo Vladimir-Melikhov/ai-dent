@@ -2,8 +2,11 @@
 
 Карточка — как у «Бинокулярная лупа TTL XC-View 2.8»: описание, «Главное о товаре» группами, у луп — блок
 «Подбор оптики» с логотипом бренда (картинка берётся из такого же блока другой лупы этого бренда), блок «Поле обзора»
-и параметры для формы заказа (увеличения, рабочие расстояния, оправы, межзрачковое расстояние). Фото не загружаются:
-их добавляют в админке.
+и параметры для формы заказа (увеличения, рабочие расстояния, оправы, межзрачковое расстояние).
+
+Фото без фона лежат в apps/catalog/data/photos/<адрес>/1.webp, 2.webp… — их получает товар, у которого фото ещё нет
+(первое — главное); фото, добавленные в админке, не трогаются. Раздел same_photos — «адрес → чьи фото взять»: те же
+файлы, без копий (например, три комплектации EXTARO 300 с одними фото).
 
     python manage.py import_products --dry-run          # проверить файл и показать, что будет сделано
     python manage.py import_products --only <адрес>     # один товар (адрес — slug из файла)
@@ -21,6 +24,7 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+from django.core.files import File
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
@@ -33,9 +37,11 @@ from apps.catalog.models import (
     LoupeOption,
     Product,
     ProductContentBlock,
+    ProductImage,
 )
 
 DEFAULT_FILE = Path(__file__).resolve().parents[2] / "data" / "optika.json"
+PHOTOS_DIR = DEFAULT_FILE.parent / "photos"
 KINDS = {Product.LoupeKind.UNIVERSAL, Product.LoupeKind.INDIVIDUAL}
 REQUIRED = ("slug", "name", "brand", "category", "price", "stock_qty", "description", "characteristics")
 STATUSES = ("создан", "обновлён", "перенесён", "пропущен")
@@ -94,7 +100,16 @@ def validate(data: dict) -> list[str]:
         errors.append("move: «адрес товара → категория через « / »»")
     else:
         errors += [f"move: {slug} уже есть в products — категория берётся оттуда" for slug in moves if slug in seen]
+    same = data.get("same_photos", {})
+    if not isinstance(same, dict) or not all(isinstance(k, str) and isinstance(v, str) and k and v
+                                             for k, v in same.items()):
+        errors.append("same_photos: «адрес товара → адрес товара, чьи фото взять»")
     return errors
+
+
+def photo_files(slug: str) -> list[Path]:
+    """Фото товара из data/photos/<адрес>/ по номеру: 1.webp, 2.webp, … 10.webp."""
+    return sorted((PHOTOS_DIR / slug).glob("*.webp"), key=lambda path: number(path.stem))
 
 
 class Command(BaseCommand):
@@ -112,7 +127,7 @@ class Command(BaseCommand):
         parser.add_argument("--dry-run", action="store_true", help="ничего не сохранять, только показать")
 
     def handle(self, *args, **options):
-        products, moves, errors = [], {}, []  # products — пары (товар, его файл): brands и fitting у каждого файла свои
+        products, moves, same, errors = [], {}, {}, []  # products — пары (товар, его файл): у файла свои brands и fitting
         for name in options["files"]:
             path = Path(name)
             try:
@@ -124,6 +139,8 @@ class Command(BaseCommand):
                 products += [(item, data) for item in data["products"]]
             if isinstance(data.get("move"), dict):
                 moves.update(data["move"])
+            if isinstance(data.get("same_photos"), dict):
+                same.update(data["same_photos"])
         slugs = [item.get("slug") for item, _ in products]
         errors += [f"адрес {slug} есть в нескольких файлах" for slug in sorted({s for s in slugs if slugs.count(s) > 1})]
         errors += [f"move: {slug} уже есть в products другого файла" for slug in moves if slug in slugs]
@@ -136,27 +153,36 @@ class Command(BaseCommand):
                 raise CommandError(f"Нет в файле: {', '.join(sorted(unknown))}")
             products = [(item, data) for item, data in products if item["slug"] in options["only"]]
             moves = {slug: path for slug, path in moves.items() if slug in options["only"]}
+            same = {slug: donor for slug, donor in same.items() if slug in options["only"]}
 
         counts = dict.fromkeys(STATUSES, 0)
+        self.dry_run, self.same, self.with_photos = options["dry_run"], same, 0
         with transaction.atomic():
             for item, data in products:
                 counts[self.load(item, data, options)] += 1
             for slug, path in moves.items():
                 counts[self.move(slug, path)] += 1
+            for slug, donor in same.items():
+                self.share_photos(slug, donor)
             self.warn_left_in_parents()
             if options["dry_run"]:
                 transaction.set_rollback(True)
 
         summary = ", ".join(f"{name} — {count}" for name, count in counts.items())
+        summary += f"; фото добавлены у {self.with_photos}"
         prefix = "Проверка без записи. Было бы: " if options["dry_run"] else "Готово: "
         self.stdout.write(self.style.SUCCESS(prefix + summary))
 
     def load(self, item: dict, data: dict, options) -> str:
         product = Product.objects.filter(slug=item["slug"]).first()
         if product and not options["update"]:
+            added = self.add_photos(product)
+            if added:
+                self.stdout.write(f"  фото: {added} — {product.name}")
             if product.category_id != self.category(item["category"]).id:
                 return self.move(product.slug, item["category"])
-            self.stdout.write(f"  пропущен (уже есть): {item['name']}")
+            if not added:
+                self.stdout.write(f"  пропущен (уже есть): {item['name']}")
             return "пропущен"
         created = product is None
         product = product or Product(slug=item["slug"], is_active=not options["hidden"])
@@ -184,7 +210,12 @@ class Command(BaseCommand):
         if item.get("fitting"):
             if not self.fitting_block(product, data["fitting"][item["fitting"]]):
                 notes.append("в «Подборе оптики» нет логотипа — у бренда нет такого блока с картинкой, добавьте её в админке")
-        if not product.images.exists():
+        added = self.add_photos(product)
+        if added:
+            notes.append(f"фото: {added}")
+        elif product.slug in self.same:
+            notes.append(f"фото — как у {self.same[product.slug]}")
+        elif not product.images.exists():
             notes.append("без фото")
         if not product.is_active:
             notes.append("скрыт")
@@ -192,6 +223,37 @@ class Command(BaseCommand):
         line = f"  {status}: {product.name} — {product.price_rub:,.0f} ₽ (/product/{product.slug}/)".replace(",", " ")
         self.stdout.write(line + (f" [{'; '.join(notes)}]" if notes else ""))
         return status
+
+    def add_photos(self, product: Product) -> int:
+        """Фото из data/photos/<адрес>/, если у товара своих ещё нет. При --dry-run файлы не пишутся."""
+        files = photo_files(product.slug)
+        if not files or (product.pk and product.images.exists()):
+            return 0
+        if not self.dry_run:
+            for n, path in enumerate(files, 1):
+                image = ProductImage(product=product, alt_text=product.name, is_primary=n == 1, sort_order=n)
+                with path.open("rb") as f:  # уже готовый WebP: файл кладётся как есть, без повторного сжатия
+                    image.image.save(f"{product.slug}-{n}.webp", File(f), save=False)
+                image.save()
+        self.with_photos += 1
+        return len(files)
+
+    def share_photos(self, slug: str, donor_slug: str):
+        """Те же файлы фото, что у другого товара, — без копий: удаление фото в админке файл не стирает."""
+        product, donor = Product.objects.filter(slug=slug).first(), Product.objects.filter(slug=donor_slug).first()
+        if product is None or donor is None or not donor.images.exists():
+            missing = slug if product is None else donor_slug
+            self.stdout.write(f"  фото не взяты: {slug} ← {donor_slug} — нет на сайте или без фото: {missing}")
+            return
+        if product.images.exists():
+            return
+        for image in donor.images.all():
+            copy = ProductImage(product=product, alt_text=product.name, is_primary=image.is_primary,
+                                sort_order=image.sort_order)
+            copy.image.name = image.image.name
+            copy.save()
+        self.with_photos += 1
+        self.stdout.write(f"  фото как у {donor.name}: {donor.images.count()} — {product.name}")
 
     def brand(self, name: str, countries: dict) -> Brand:
         brand = Brand.objects.filter(name=name).first()
