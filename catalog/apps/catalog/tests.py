@@ -409,6 +409,44 @@ def test_import_second_file_microscopes_units_scanners(lercher_reference):
     assert not scanner.content_blocks.exists()
 
 
+def test_import_texts_updates_only_description_and_characteristics(lercher_reference):
+    """--texts: исправить карточку на проде — цена, остаток, название и фото из админки остаются как были."""
+    import json
+
+    from django.core.management.base import CommandError
+
+    from .models import ProductImage
+
+    elf = "intraoralnyy-skaner-shining-3d-aoralscan-elf"
+    call_command("import_products", SECOND_FILE, "--only", elf, stdout=io.StringIO())
+    product = Product.objects.get(slug=elf)
+    ProductImage.objects.create(product=product, image=_upload((800, 800)))  # фото из админки
+    photos = product.images.count()
+    Product.objects.filter(pk=product.pk).update(name="Elf (правка в админке)", price=Decimal("777000"), stock_qty=1,
+                                                 description="старое описание",
+                                                 characteristics={"Сканирование": ["Вес: 124 г"]})
+
+    out = io.StringIO()
+    call_command("import_products", SECOND_FILE, "--only", elf, "--texts", stdout=out)
+    assert "тексты обновлены: Elf (правка в админке)" in out.getvalue() and "обновлён — 1" in out.getvalue()
+    product.refresh_from_db()
+    with open(SECOND_FILE, encoding="utf-8") as f:
+        item = next(p for p in json.load(f)["products"] if p["slug"] == elf)
+    assert product.description == item["description"] and product.characteristics == item["characteristics"]
+    assert "Вес: 106 г без кабеля" in product.characteristics["Рабочие параметры"]
+    assert (product.name, product.price, product.stock_qty) == ("Elf (правка в админке)", Decimal("777000"), 1)
+    assert product.images.count() == photos
+
+    # Файл отката из data/otkat возвращает прежние тексты тем же способом
+    call_command("import_products", data_file("otkat/2026-12-14-skanery.json"), "--texts", stdout=io.StringIO())
+    product.refresh_from_db()
+    assert "Вес: 124 г без кабеля" in product.characteristics["Рабочие параметры"]
+    assert (product.price, product.images.count()) == (Decimal("777000"), photos)
+
+    with pytest.raises(CommandError):
+        call_command("import_products", SECOND_FILE, "--only", elf, "--texts", "--update", stdout=io.StringIO())
+
+
 def test_import_every_card_keeps_group_order_in_postgres(lercher_reference):
     """Все карточки обоих файлов: после сохранения в базу группы «Главного о товаре» идут в том же порядке, что в файле."""
     import json

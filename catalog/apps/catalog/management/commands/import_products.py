@@ -21,6 +21,8 @@
 в другой категории, его переносят в категорию из файла. Раздел move — товары, которых нет в products (заведены
 в админке): «адрес → категория», их только переносят.
 --update перезаписывает у таких товаров всё, кроме фото и других блоков: название, цену, остаток, тексты, параметры лупы.
+--texts — только описание и «Главное о товаре» (исправить карточку на проде, не трогая цену, остаток и правки
+в админке остальных полей).
 Всё в одной транзакции: ошибка в любом товаре — не загружается ничего.
 """
 import json
@@ -126,6 +128,8 @@ class Command(BaseCommand):
                             help="загрузить только этот товар (можно повторить)")
         parser.add_argument("--update", action="store_true",
                             help="перезаписать товары, которые уже есть (фото не трогаются)")
+        parser.add_argument("--texts", action="store_true",
+                            help="у товаров, которые уже есть, обновить только описание и «Главное о товаре»")
         parser.add_argument("--hidden", action="store_true",
                             help="новые товары не показывать на сайте, пока не добавлены фото (включить в админке)")
         parser.add_argument("--replace-photos", action="store_true",
@@ -133,6 +137,8 @@ class Command(BaseCommand):
         parser.add_argument("--dry-run", action="store_true", help="ничего не сохранять, только показать")
 
     def handle(self, *args, **options):
+        if options["update"] and options["texts"]:
+            raise CommandError("--update и --texts вместе не нужны: --update и так перезаписывает тексты")
         products, moves, same, errors = [], {}, {}, []  # products — пары (товар, его файл): у файла свои brands и fitting
         for name in options["files"]:
             path = Path(name)
@@ -185,6 +191,12 @@ class Command(BaseCommand):
 
     def load(self, item: dict, data: dict, options) -> str:
         product = Product.objects.filter(slug=item["slug"]).first()
+        if product and options["texts"]:
+            product.description = item["description"]
+            product.characteristics = item["characteristics"]
+            product.save(update_fields=["description", "characteristics", "updated_at"])
+            self.stdout.write(f"  тексты обновлены: {product.name}")
+            return "обновлён"
         if product and not options["update"]:
             added = self.add_photos(product)
             if added:
