@@ -687,7 +687,9 @@ export function bindCartButtons() {
 
 const trimmedSrc = new Map();
 
-/* Границы товара на фото в пикселях оригинала; null — полей нет или не удалось */
+/* Границы товара на фото в пикселях оригинала и края фото, которых товар касается (edges: top, right, bottom,
+   left — товар обрезан на самом фото: труба микроскопа, кабель сканера); trim false — полей нет, обрезать нечего;
+   null — не удалось */
 function contentBox(img) {
   const nw = img.naturalWidth;
   const nh = img.naturalHeight;
@@ -703,8 +705,10 @@ function contentBox(img) {
   ctx.drawImage(img, 0, 0, w, h);
   const d = ctx.getImageData(0, 0, w, h).data;
 
-  // Фон — прозрачный, если прозрачен левый верхний угол, иначе цвет этого угла (белый фон у JPG)
-  const clearBg = d[3] < 16;
+  // Фон — прозрачный, если прозрачен хоть один угол (товар может касаться угла), иначе цвет левого верхнего
+  // угла (белый фон у JPG)
+  const corners = [0, (w - 1) * 4, (h - 1) * w * 4, (h * w - 1) * 4];
+  const clearBg = corners.some((i) => d[i + 3] < 16);
   const [r0, g0, b0] = d;
   const isEmpty = (i) =>
     d[i + 3] < 16 ||
@@ -727,13 +731,15 @@ function contentBox(img) {
   const sy = Math.max(0, (y0 - 1) / k);
   const sw = Math.min(nw, (x1 + 2) / k) - sx;
   const sh = Math.min(nh, (y1 + 2) / k) - sy;
-  if (sw > nw * 0.96 && sh > nh * 0.96) return null;
-  return { sx, sy, sw, sh };
+  const edges = [y0 === 0 && "top", x1 === w - 1 && "right", y1 === h - 1 && "bottom", x0 === 0 && "left"];
+  return { sx, sy, sw, sh, edges: edges.filter(Boolean), trim: sw <= nw * 0.96 || sh <= nh * 0.96 };
 }
 
+/* { url: обрезанная копия или null, edges } */
 async function trimmedUrl(img) {
   const box = contentBox(img);
   if (!box) return null;
+  if (!box.trim) return { url: null, edges: box.edges };
 
   const k = Math.min(1, 600 / Math.max(box.sw, box.sh));
   const canvas = document.createElement("canvas");
@@ -744,7 +750,7 @@ async function trimmedUrl(img) {
     .drawImage(img, box.sx, box.sy, box.sw, box.sh, 0, 0, canvas.width, canvas.height);
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/webp", 0.9));
-  return blob ? URL.createObjectURL(blob) : null;
+  return { url: blob ? URL.createObjectURL(blob) : null, edges: box.edges };
 }
 
 export function trimImageMargins(images, { active = () => true } = {}) {
@@ -757,8 +763,11 @@ export function trimImageMargins(images, { active = () => true } = {}) {
       if (!trimmedSrc.has(src)) {
         trimmedSrc.set(src, trimmedUrl(img).catch(() => null));
       }
-      trimmedSrc.get(src).then((url) => {
-        if (!url || !active()) return show(); // пока считали, экран повернули — оставляем как есть
+      trimmedSrc.get(src).then((result) => {
+        if (!result || !active()) return show(); // не удалось или уже не нужно — оставляем как есть
+        img.dataset.edge = result.edges.join(" ");
+        if (!result.url) return show();
+        const url = result.url;
         img.dataset.original = src;
         img.addEventListener("load", show, { once: true });
         img.addEventListener("error", show, { once: true });
@@ -774,9 +783,3 @@ export function trimImageMargins(images, { active = () => true } = {}) {
   });
 }
 
-/* Вернуть исходные фото — там, где их показывают как есть */
-export function restoreImageMargins(images) {
-  images.forEach((img) => {
-    if (img.dataset.original && img.src !== img.dataset.original) img.src = img.dataset.original;
-  });
-}

@@ -894,19 +894,33 @@
   object-position: center;
 }
 
-/* iPad: пустые поля вокруг товара обрезает catalog.js — товар целиком, крупно, по центру карточки.
-   До обрезки фото скрыто, чтобы не прыгало. На компьютере и телефоне фото как раньше */
+/* Каталог, любой экран: пустые поля вокруг товара обрезает catalog.js — товар целиком, крупно, по центру
+   карточки. До обрезки фото скрыто, чтобы не прыгало */
+.catalog-products .product-card__media img {
+  object-fit: contain;
+  object-position: center;
+  padding: 16px;
+  opacity: 0;
+  transition: opacity .2s ease;
+}
+
+.catalog-products .product-card__media img.is-ready {
+  opacity: 1;
+}
+
+/* Край, где товар обрезан на самом фото (труба микроскопа, кабель сканера), — вплотную к краю карточки */
+.catalog-products .product-card__media img[data-edge~="top"] { padding-top: 0; object-position: 50% 0; }
+.catalog-products .product-card__media img[data-edge~="bottom"] { padding-bottom: 0; object-position: 50% 100%; }
+.catalog-products .product-card__media img[data-edge~="left"] { padding-left: 0; object-position: 0 50%; }
+.catalog-products .product-card__media img[data-edge~="right"] { padding-right: 0; object-position: 100% 50%; }
+.catalog-products .product-card__media img[data-edge~="top"][data-edge~="left"] { object-position: 0 0; }
+.catalog-products .product-card__media img[data-edge~="top"][data-edge~="right"] { object-position: 100% 0; }
+.catalog-products .product-card__media img[data-edge~="bottom"][data-edge~="left"] { object-position: 0 100%; }
+.catalog-products .product-card__media img[data-edge~="bottom"][data-edge~="right"] { object-position: 100% 100%; }
+
 @media (min-width: 641px) and (max-width: 1100px) {
   .catalog-products .product-card__media img {
-    object-fit: contain;
-    object-position: center;
     padding: 14px;
-    opacity: 0;
-    transition: opacity .2s ease;
-  }
-
-  .catalog-products .product-card__media img.is-ready {
-    opacity: 1;
   }
 }
 
@@ -1549,6 +1563,10 @@
 
   .product-card__media img {
     object-fit: contain;
+    padding: 10px;
+  }
+
+  .catalog-products .product-card__media img {
     padding: 10px;
   }
 }

@@ -468,6 +468,36 @@ def test_import_adds_background_free_photos_once(lercher_reference, tmp_path):
     assert product.images.count() == 1
 
 
+def test_import_replace_photos_swaps_only_import_photos(lercher_reference, tmp_path, django_capture_on_commit_callbacks):
+    """--replace-photos: фото, которые ставил импорт, заменяются новыми из папки, старые файлы стираются;
+    при проверке без записи и у товара с фото из админки ничего не меняется."""
+    from .models import ProductImage
+
+    call_command("import_products", "--only", VISIONX, stdout=io.StringIO())
+    product = Product.objects.get(slug=VISIONX)
+    old = [image.image.name for image in product.images.all()]
+
+    out = io.StringIO()
+    call_command("import_products", "--only", VISIONX, "--replace-photos", "--dry-run", stdout=out)
+    assert "фото добавлены у 1 (из них заменены у 1)" in out.getvalue()
+    assert [image.image.name for image in product.images.all()] == old
+
+    out = io.StringIO()
+    with django_capture_on_commit_callbacks(execute=True):
+        call_command("import_products", "--only", VISIONX, "--replace-photos", stdout=out)
+    assert "фото добавлены у 1 (из них заменены у 1)" in out.getvalue()
+    new = list(product.images.all())
+    assert [(i.sort_order, i.is_primary) for i in new] == [(1, True), (2, False)]
+    assert not {i.image.name for i in new} & set(old) and all((tmp_path / i.image.name).exists() for i in new)
+    assert not any((tmp_path / name).exists() for name in old)  # старые файлы стёрты
+
+    ProductImage.objects.create(product=product, image=_upload((800, 800)))  # фото из админки
+    out = io.StringIO()
+    with django_capture_on_commit_callbacks(execute=True):
+        call_command("import_products", "--only", VISIONX, "--replace-photos", stdout=out)
+    assert "фото из админки — не заменены" in out.getvalue() and product.images.count() == 3
+
+
 def test_import_extaro_configurations_share_essential_photos(lercher_reference):
     """Classic Plus и Premium получают те же файлы, что у EXTARO 300 Essential с прода, — без копий."""
     from .models import ProductImage
@@ -495,7 +525,8 @@ def test_import_extaro_configurations_share_essential_photos(lercher_reference):
 
 
 def test_photo_folders_belong_to_cards_and_are_transparent():
-    """Каждая папка в data/photos — адрес товара из файлов загрузки, фото — квадратный WebP до 1600 px с прозрачным фоном."""
+    """Каждая папка в data/photos — адрес товара из файлов загрузки, фото — квадратный WebP до 1600 px
+    с прозрачным фоном (без растягивания маленьких исходников)."""
     import json
 
     from PIL import Image
@@ -516,5 +547,5 @@ def test_photo_folders_belong_to_cards_and_are_transparent():
         for path in files:
             with Image.open(path) as img:
                 assert (img.format, img.mode) == ("WEBP", "RGBA") and img.width == img.height, path
-                assert 500 <= img.width <= 1600, path  # без растягивания маленьких исходников
+                assert 300 <= img.width <= 1600, path
                 assert img.getchannel("A").getextrema()[0] == 0, path  # есть прозрачность

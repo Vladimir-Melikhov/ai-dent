@@ -5,8 +5,7 @@ import {
   productCard,
   bindCartButtons,
   escapeHTML,
-  trimImageMargins,
-  restoreImageMargins
+  trimImageMargins
 } from "./api.js";
 
 import { initShortlist } from "./shortlist.js";
@@ -14,18 +13,12 @@ import { initShortlist } from "./shortlist.js";
 const state = { page: 1 };
 const categoryNames = new Map();
 
-/* Фото в карточках. На компьютере и телефоне — как есть. На iPad пустые поля вокруг товара
-   обрезаются и товар стоит по центру карточки: крупно, и лупы не прилипают к верху.
-   Повернули iPad — фото переключаются сами */
-const TABLET = window.matchMedia("(min-width: 641px) and (max-width: 1100px)");
-
+/* Фото в карточках на любом экране: пустые поля вокруг товара обрезаются, товар целиком и крупно
+   по центру карточки, лупы не прилипают к верху. Край, где товар обрезан на самом фото (труба
+   микроскопа, кабель сканера), прижат к краю карточки — data-edge, правила в catalog.css */
 function fitCardImages() {
-  const images = document.querySelectorAll("#c-products .product-card__media img");
-  if (TABLET.matches) trimImageMargins(images, { active: () => TABLET.matches });
-  else restoreImageMargins(images);
+  trimImageMargins(document.querySelectorAll("#c-products .product-card__media img"));
 }
-
-TABLET.addEventListener("change", fitCardImages);
 
 function getElement(id) {
   return document.getElementById(id);

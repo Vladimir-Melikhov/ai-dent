@@ -6,12 +6,15 @@
 
 Фото без фона лежат в apps/catalog/data/photos/<адрес>/1.webp, 2.webp… — их получает товар, у которого фото ещё нет
 (первое — главное); фото, добавленные в админке, не трогаются. Раздел same_photos — «адрес → чьи фото взять»: те же
-файлы, без копий (например, три комплектации EXTARO 300 с одними фото).
+файлы, без копий (например, три комплектации EXTARO 300 с одними фото). --replace-photos — фото в папке обновились:
+фото, которые ставил импорт, заменяются новыми, старые файлы стираются; товар, у которого есть фото из админки,
+не трогается.
 
     python manage.py import_products --dry-run          # проверить файл и показать, что будет сделано
     python manage.py import_products --only <адрес>     # один товар (адрес — slug из файла)
     python manage.py import_products                    # все товары из файла
     python manage.py import_products apps/catalog/data/optika.json apps/catalog/data/mikroskopy-ustanovki-skanery.json
+    python manage.py import_products --replace-photos <файлы>   # поставить новые фото вместо прежних из импорта
 
 Категория — путь через « / »: «Оптика / Микроскопы». Нет такой категории или подкатегории — создаётся.
 Товар с тем же адресом (slug) уже есть — пропускается: правки и фото из админки не трогаются, только если он лежит
@@ -21,6 +24,7 @@
 Всё в одной транзакции: ошибка в любом товаре — не загружается ничего.
 """
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -124,6 +128,8 @@ class Command(BaseCommand):
                             help="перезаписать товары, которые уже есть (фото не трогаются)")
         parser.add_argument("--hidden", action="store_true",
                             help="новые товары не показывать на сайте, пока не добавлены фото (включить в админке)")
+        parser.add_argument("--replace-photos", action="store_true",
+                            help="заменить фото, которые ставил импорт, новыми из data/photos (фото из админки — нет)")
         parser.add_argument("--dry-run", action="store_true", help="ничего не сохранять, только показать")
 
     def handle(self, *args, **options):
@@ -156,8 +162,10 @@ class Command(BaseCommand):
             same = {slug: donor for slug, donor in same.items() if slug in options["only"]}
 
         counts = dict.fromkeys(STATUSES, 0)
-        self.dry_run, self.same, self.with_photos = options["dry_run"], same, 0
+        self.dry_run, self.same, self.with_photos, self.replaced = options["dry_run"], same, 0, 0
         with transaction.atomic():
+            if options["replace_photos"]:
+                self.drop_import_photos([item["slug"] for item, _ in products], same)
             for item, data in products:
                 counts[self.load(item, data, options)] += 1
             for slug, path in moves.items():
@@ -170,6 +178,8 @@ class Command(BaseCommand):
 
         summary = ", ".join(f"{name} — {count}" for name, count in counts.items())
         summary += f"; фото добавлены у {self.with_photos}"
+        if options["replace_photos"]:
+            summary += f" (из них заменены у {self.replaced})"
         prefix = "Проверка без записи. Было бы: " if options["dry_run"] else "Готово: "
         self.stdout.write(self.style.SUCCESS(prefix + summary))
 
@@ -237,6 +247,34 @@ class Command(BaseCommand):
                 image.save()
         self.with_photos += 1
         return len(files)
+
+    def drop_import_photos(self, slugs: list[str], same: dict):
+        """--replace-photos: убрать фото, которые ставил импорт (файлы <адрес>-1.webp…, у same_photos — файлы донора),
+        у товаров с фото в data/photos и у тех, кто берёт их фото. Фото из админки у товара — не трогается ничего.
+        Файлы стираются после записи в базу и только если на них больше никто не ссылается."""
+        owners = {slug: slug for slug in slugs if photo_files(slug)}
+        owners.update({slug: donor for slug, donor in same.items() if donor in owners})
+        names = set()
+        for product in Product.objects.filter(slug__in=owners).prefetch_related("images"):
+            images = list(product.images.all())
+            ours = re.compile(rf"products/{re.escape(owners[product.slug])}-\d+(_[A-Za-z0-9]{{7}})?\.webp")
+            if not images:
+                continue
+            if not all(ours.fullmatch(image.image.name) for image in images):
+                self.stdout.write(f"  фото из админки — не заменены: {product.name}")
+                continue
+            names.update(image.image.name for image in images)
+            product.images.all().delete()
+            self.replaced += 1
+
+        def delete_files():
+            from django.core.files.storage import default_storage
+
+            used = set(ProductImage.objects.filter(image__in=names).values_list("image", flat=True))
+            for name in names - used:
+                default_storage.delete(name)
+
+        transaction.on_commit(delete_files)
 
     def share_photos(self, slug: str, donor_slug: str):
         """Те же файлы фото, что у другого товара, — без копий: удаление фото в админке файл не стирает."""
