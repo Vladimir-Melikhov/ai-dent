@@ -154,6 +154,7 @@
             <div class="checkout-summary__brand">${escapeHTML(it.brand)}</div>
             <div class="checkout-summary__name">${escapeHTML(it.name)}</div>
             <div class="checkout-summary__qty">${it.quantity} шт × ${fmt(it.price)}</div>
+            ${it.under_order ? '<div class="checkout-summary__order">Под заказ — срок поставки уточнит менеджер</div>' : ""}
           </div>
           <div class="checkout-summary__sum">${fmt(it.line_total)}</div>
         </div>`

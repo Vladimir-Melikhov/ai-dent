@@ -479,10 +479,9 @@ function renderProduct(product) {
         <button
           type="button"
           class="product-buy"
-          ${!inStock ? "disabled" : ""}
           data-product-id="${product.id}"
         >
-          <span class="product-buy__label">${inStock ? "В корзину" : "Под заказ"}</span>
+          <span class="product-buy__label">В корзину</span>
           <span class="product-buy__arrow">→</span>
         </button>
       </div>
@@ -520,9 +519,9 @@ function renderProduct(product) {
     });
   });
 
-  /* ---- Кнопка "В корзину" ---- */
+  /* ---- Кнопка "В корзину" — и для товара «Под заказ»: его оформляют так же, срок поставки уточняет менеджер ---- */
   const buyBtn = root.querySelector(".product-buy");
-  if (buyBtn && inStock) {
+  if (buyBtn) {
     const label = buyBtn.querySelector(".product-buy__label");
     buyBtn.addEventListener("click", async () => {
       if (buyBtn.disabled) return;

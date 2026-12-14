@@ -5,9 +5,11 @@
 
 Позиции:
 {% for item in items %}
-- {{ item.product_name }} × {{ item.quantity }} = {{ item.line_total|floatformat:0 }} ₽
+- {{ item.product_name }} × {{ item.quantity }} = {{ item.line_total|floatformat:0 }} ₽{% if item.under_order %} (под заказ){% endif %}
 {% endfor %}
-
+{% if under_order %}
+Срок поставки товаров «Под заказ» менеджер уточнит при подтверждении.
+{% endif %}
 Итого: {{ order.total_amount|floatformat:0 }} ₽
 
 Контактные данные:

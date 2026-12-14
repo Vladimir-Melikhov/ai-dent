@@ -198,6 +198,7 @@ def create_order_from_cart(owner, data: dict, created_by: str, version: str, *, 
             ] + (chosen["options"] if chosen else []),
             source_price=product.price, source_currency=product.currency,
             exchange_rate=rate_on(product.currency, today) if foreign else None,
+            under_order=product.stock_qty <= 0,
         )
     order.total_amount = total
     order.total_at_creation = total

@@ -263,12 +263,36 @@ def test_loupe_frame_is_asked_only_when_there_are_several(client, binocular, dja
     assert "оправа Спортивная" in Order.objects.get().items.get().product_name
 
 
-def test_under_order_product_can_be_ordered(client, products, django_capture_on_commit_callbacks):
-    """Товар «под заказ» оформляется."""
-    add(client, products["usd"])
+def test_under_order_product_can_be_ordered(client, products, settings, django_capture_on_commit_callbacks):
+    """Товар «под заказ» оформляется; позиция помечена «Под заказ» в заказе, письме и Telegram."""
+    order = make_order(client, products, django_capture_on_commit_callbacks)
+    items = {item.product: item.under_order for item in order.items.all()}
+    assert items == {products["loupe"]: False, products["usd"]: True}
+
+    letter = mail.outbox[0]
+    assert "Микроскоп Labomed × 1 = 95500 ₽ (под заказ)" in letter.body
+    assert "Лупа Галилей × 2 = 97000 ₽\n" in letter.body
+    assert "Срок поставки товаров «Под заказ» менеджер уточнит" in letter.body
+    html = letter.alternatives[0][0]
+    assert html.count("Под заказ</div>") == 1 and "Срок поставки товаров «Под заказ»" in html
+
+    # Отметка — снимок на момент оформления: товар пришёл на склад, а заказ остался «под заказ»
+    Product.objects.filter(pk=products["usd"].pk).update(stock_qty=5)
+    assert order.items.get(product=products["usd"]).under_order is True
+
+    from .telegram import send_order_telegram
+    settings.TELEGRAM_BOT_TOKEN, settings.TELEGRAM_CHAT_ID = "token", "chat"
+    with mock.patch("apps.orders.telegram._post") as sent:
+        send_order_telegram(order)
+    assert "Под заказ: 1 из 2" in sent.call_args.args[0]
+
+
+def test_in_stock_order_has_no_under_order_note(client, products, django_capture_on_commit_callbacks):
+    add(client, products["loupe"])
     with django_capture_on_commit_callbacks(execute=True):
         assert chat_order(client).status_code == 200
-    assert Order.objects.get().items.get().product == products["usd"]
+    assert Order.objects.get().items.get().under_order is False
+    assert "под заказ" not in mail.outbox[0].body.lower()
 
 
 # --- статусы

@@ -361,7 +361,7 @@ if (root) {
         }
         // Лупы убрали из корзины — шаг параметров не нужен
         box.innerHTML = data.items.map(i => `
-          <div class="chat-order__line"><span>${escapeHTML(i.name)} × ${i.quantity}</span>
+          <div class="chat-order__line"><span>${escapeHTML(i.name)} × ${i.quantity}${i.under_order ? ' <em class="chat-order__under">под заказ</em>' : ""}</span>
           <span>${i.line_total != null ? formatPrice(i.line_total) : "—"}</span></div>`).join("")
           + `<div class="chat-order__line chat-order__total"><span>Итого</span><span>${formatPrice(data.total)}</span></div>`;
         form.querySelector(".chat-order__note").hidden = !data.has_foreign_currency;

@@ -161,6 +161,8 @@ class OrderItem(models.Model):
     )
     # Цену задал менеджер (скидка) — при подтверждении по курсу не пересчитывается
     price_overridden = models.BooleanField(default=False, verbose_name="Цена менеджера")
+    # Остатка не было на момент оформления: заказ принимается, срок поставки уточняет менеджер
+    under_order = models.BooleanField(default=False, verbose_name="Под заказ")
 
     class Meta:
         verbose_name = "Позиция заказа"

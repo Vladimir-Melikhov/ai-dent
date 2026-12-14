@@ -948,7 +948,7 @@ def create_invoice(user, *, buyer_type, name, inn, contact_name, phone, email, d
                 source_price=product.price, source_currency=product.currency,
                 exchange_rate=rate_on(product.currency, today) if foreign else None,
                 # цену задали мы: при подтверждении по курсу не пересчитывается
-                price_overridden=True,
+                price_overridden=True, under_order=product.stock_qty <= 0,
             )
         if delivery:
             OrderItem.objects.create(
