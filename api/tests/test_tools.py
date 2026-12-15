@@ -50,6 +50,15 @@ def test_search_result_has_rub_price_and_availability(catalog):
     assert pico["availability"] == "под заказ"
 
 
+def test_search_puts_name_matches_before_mentions_in_description(catalog):
+    from .conftest import admin_sql
+    # EXTARO выше по приоритету и упоминает Pico в характеристиках, но запрос «Pico» — про Pico
+    admin_sql("""UPDATE catalog_product SET characteristics = '{"Совместимость": "как у OPMI Pico"}'::jsonb
+                 WHERE id = $1""", catalog["extaro"])
+    found = run_tool("search_products", {"query": f"pico {catalog['tag']}", "limit": 1}).result
+    assert names(found) == ["Микроскоп OPMI Pico"]
+
+
 def test_loose_search_when_no_product_has_all_words(catalog):
     result = run_tool("search_products", {"query": f"экстаро {catalog['tag']}"}).result
     assert result["note"].startswith("точных совпадений нет")

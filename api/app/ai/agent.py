@@ -5,12 +5,14 @@ import datetime
 import hashlib
 import json
 import logging
+import re
 import time
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import anthropic
+import httpx2
 from redis.asyncio import Redis
 
 from ..chat import store
@@ -59,6 +61,11 @@ class StreamBroken(Exception):
     """Поток оборвался после первого байта — SDK такое не повторяет."""
 
 
+# Ошибки запроса к модели. Сбой сети посреди потока (таймаут чтения, разрыв соединения) SDK не оборачивает
+# в свои классы — приходит ошибкой httpx2 (живой прогон 15.12.2026: без неё ход падал молча, клиент ждал вечно)
+API_ERRORS = (anthropic.APIStatusError, anthropic.APIConnectionError, httpx2.TransportError)
+
+
 def clean_blocks(content) -> list[dict]:
     """Блоки ответа для истории.
 
@@ -74,8 +81,63 @@ def clean_blocks(content) -> list[dict]:
     ]
 
 
+# Текст длиннее пары фраз, написанный между вызовами инструментов, Opus 5.5 возвращает блоком мышления:
+# клиент его не видит. Если ход закончился без ответа по существу (одни кнопки или строка), модель
+# один раз дописывает ответ по системной пометке
+BUTTONS = re.compile(r"\[\[.*?\]\]", re.S)
+SHORT_ANSWER = 200
+UNSEEN_NOTE = ("Текст, который ты написал в этом ходе перед вызовом инструмента, клиент не видел: он скрыт. "
+               "Напиши ответ клиенту полностью. Карточки, таблицы и формы, которые ты показал, клиент видит.")
+
+
+def has_progress_update(blocks: list[dict]) -> bool:
+    return any(b["type"] == "thinking" and b.get("thinking", "").strip() for b in blocks)
+
+
+def substantive(text: str) -> str:
+    return BUTTONS.sub("", text).strip()
+
+
+CYRILLIC = re.compile(r"[А-Яа-яЁё]")
+NOTE_MAX = 150
+
+
+def visible(text: str) -> bool:
+    return bool(CYRILLIC.search(text))
+
+
+# Обращение к клиенту: «вы», «вам», «ваш…» или просьба на «-те» («Укажите», «Оставьте»)
+TO_CLIENT = re.compile(r"\b(вы|вас|вам|вами|ваш\w*)\b|\w(ите|йте|ьте)\b", re.IGNORECASE)
+
+
+def addresses_client(text: str) -> bool:
+    return bool(TO_CLIENT.search(re.sub(r"сайт\w*", "", text, flags=re.IGNORECASE)))  # «на сайте» — не просьба
+
+
+def is_note(text: str, before_tool: bool) -> bool:
+    """Служебная заметка модели, а не ответ клиенту (живой прогон 15.12.2026): текст без единой русской
+    буквы («Need … price») или одна короткая строка прямо перед вызовом инструмента, в которой нет обращения
+    к клиенту («Нужно найти OPMI Pico в каталоге.»). «Я открыл форму — укажите телефон» — ответ, показывается.
+    Заметка клиенту не показывается, в истории модели остаётся как есть."""
+    text = text.strip()
+    if not visible(text):
+        return True
+    return before_tool and "\n" not in text and len(text) <= NOTE_MAX and not addresses_client(text)
+
+
+def note_indexes(blocks: list[dict]) -> set[int]:
+    notes = set()
+    for i, block in enumerate(blocks):
+        if block["type"] == "text":
+            following = next((b["type"] for b in blocks[i + 1:] if b["type"] in ("text", "tool_use")), None)
+            if is_note(block["text"], following == "tool_use"):
+                notes.add(i)
+    return notes
+
+
 def text_of(blocks: list[dict]) -> str:
-    return "".join(b["text"] for b in blocks if b["type"] == "text").strip()
+    notes = note_indexes(blocks)
+    return "".join(b["text"] for i, b in enumerate(blocks) if b["type"] == "text" and i not in notes).strip()
 
 
 def usage_rows(message, conversation_id: int, configured_model: str, request_id: str | None,
@@ -163,7 +225,9 @@ class Agent:
             "max_tokens": max_tokens,
             "betas": BETAS,
             "fallbacks": "default",
-            "thinking": {"type": "adaptive",
+            # updates: рассуждения скрыты, а текст, написанный между вызовами инструментов, приходит кратким
+            # блоком мышления — так видно, что ответ клиенту ушёл в скрытый блок (см. run)
+            "thinking": {"type": "adaptive", "display": "updates",
                          "block_binding": {"prefix_mismatch_behavior": self.settings.agent_prefix_mismatch}},
             "output_config": {"effort": self.settings.agent_effort},
             "tool_choice": {"type": "auto"},
@@ -178,25 +242,50 @@ class Agent:
         """Поток клиенту. Возвращает (ответ, был ли показан текст, request-id)."""
         started_text = False
         got_event = False
+        # Начало текстового блока придерживается, пока не ясно, ответ это или служебная заметка (is_note):
+        # ответ — когда в нём есть русские буквы и он длиннее одной короткой строки; иначе решает следующий
+        # блок: вызов инструмента — заметка, до клиента не доходит; текст или конец ответа — показать
+        pending, undecided = "", False
+
+        async def send(text: str) -> None:
+            nonlocal started_text
+            if not started_text:
+                started_text = True
+                await self.hub.broadcast(cid, {"type": "assistant_start"})
+            await self.hub.broadcast(cid, {"type": "assistant_delta", "text": text})
+
         try:
             async with self.client.beta.messages.stream(**params) as stream:
                 async for event in stream:
                     got_event = True
                     if event.type == "content_block_start" and event.content_block.type == "tool_use":
+                        if undecided and not is_note(pending, True):
+                            await send(pending)
+                        pending, undecided = "", False
                         tool = self.tools.get(event.content_block.name)
                         await self.hub.broadcast(cid, {"type": "status", "status": tool.status if tool else "thinking"})
+                    elif event.type == "content_block_start" and event.content_block.type == "text":
+                        if undecided and not is_note(pending, False):
+                            await send(pending)
+                        pending, undecided = "", True
                     elif event.type == "content_block_delta" and event.delta.type == "text_delta":
-                        if not started_text:
-                            started_text = True
-                            await self.hub.broadcast(cid, {"type": "assistant_start"})
-                        await self.hub.broadcast(cid, {"type": "assistant_delta", "text": event.delta.text})
+                        if not undecided:
+                            await send(event.delta.text)
+                            continue
+                        pending += event.delta.text
+                        head = pending.strip()
+                        if visible(head) and ("\n" in head or len(head) > NOTE_MAX or addresses_client(head)):
+                            undecided = False
+                            await send(pending)
+                if undecided and not is_note(pending, False):
+                    await send(pending)
                 message = await stream.get_final_message()
                 return message, started_text, stream.request_id
         except asyncio.CancelledError:
             # «Стоп» во время генерации: ответ не сохраняется
             await self.hub.broadcast(cid, {"type": "assistant_discard"})
             raise
-        except (anthropic.APIStatusError, anthropic.APIConnectionError) as error:
+        except API_ERRORS as error:
             if got_event:
                 await self.hub.broadcast(cid, {"type": "assistant_discard"})
                 raise StreamBroken(str(error)) from error
@@ -246,7 +335,7 @@ class Agent:
                 if broken > 1:
                     raise await self._unavailable(error)
                 continue
-            except (anthropic.APIStatusError, anthropic.APIConnectionError) as error:
+            except API_ERRORS as error:
                 raise await self._unavailable(error)
 
             await self._record(cid, message, request_id, started)
@@ -354,16 +443,30 @@ class Agent:
             epoch = self.epoch(kb)
             await store.set_prompt_epoch(cid, epoch)
             rounds = 0
+            shown = hidden = resent = False
             while True:
                 rows = await self.close_dangling(cid)
                 message, streamed, request_id = await self.request(cid, kb, history.build(rows, epoch))
                 blocks = clean_blocks(message.content)
+                hidden = hidden or has_progress_update(blocks)
                 assistant = Message(
                     role=Message.ASSISTANT, content=text_of(blocks), epoch=epoch,
                     api_content={"role": "assistant", "content": blocks},
                     stop_reason=message.stop_reason or "", request_id=request_id or "",
                 )
                 calls = [b for b in blocks if b["type"] == "tool_use"]
+                if not calls and hidden and not shown and not resent \
+                        and len(substantive(assistant.content)) < SHORT_ANSWER:
+                    # Ответ ушёл в скрытый блок: короткий финал не сохраняется, после результатов
+                    # инструментов — системная пометка (история только дописывается), модель отвечает заново
+                    logger.warning("Диалог %s: ответ был в скрытом блоке, модель дописывает ответ", cid)
+                    if streamed:
+                        await self.hub.broadcast(cid, {"type": "assistant_discard"})
+                    await store.save_message(cid, Message.TOOL, "", epoch=epoch,
+                                             api_content={"role": "system", "content": UNSEEN_NOTE})
+                    resent = True
+                    await self.hub.broadcast(cid, {"type": "status", "status": "thinking"})
+                    continue
                 if not calls:
                     async with async_session_factory() as session, session.begin():
                         await store.add_messages(session, cid, assistant)
@@ -375,6 +478,7 @@ class Agent:
                     await self.redis.delete(UNAVAILABLE_KEY)
                     return
 
+                shown = shown or streamed
                 # Круг доводится до конца даже при «Стоп»: иначе останется висящий вызов
                 round_task = asyncio.ensure_future(self._finish_round(owner, assistant, calls, streamed))
                 try:
@@ -391,6 +495,11 @@ class Agent:
                 await self.hub.broadcast(cid, {"type": "status", "status": "thinking"})
         except TurnAborted as abort:
             await self.hub.broadcast(cid, error(abort.code))
+        except Exception:
+            # Непредвиденный сбой: клиент не должен остаться с «печатает…» навсегда
+            logger.exception("Диалог %s: ход прерван ошибкой", cid)
+            await self.hub.broadcast(cid, {"type": "assistant_discard"})
+            await self.hub.broadcast(cid, error("model_unavailable"))
 
     async def run_after_event(self, owner: Owner) -> None:
         """Ход по событию: перед ним служебная реплика «клиент отправил форму»."""

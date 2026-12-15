@@ -7,8 +7,9 @@ import anthropic
 from ..config import Settings, get_settings
 
 DEFAULT_BASE_URL = "https://api.anthropic.com"
-# Фолбэк при отказе классификатора и контроль привязки блоков мышления
-BETAS = ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01"]
+READ_TIMEOUT = 20.0  # секунд без единого байта в потоке ответа
+# Фолбэк при отказе классификатора, контроль привязки блоков мышления и заметки между вызовами инструментов
+BETAS = ["server-side-fallback-2026-07-01", "thinking-binding-controls-2026-08-01", "thinking-display-updates-2026-08-18"]
 
 
 def _client_kwargs(settings: Settings) -> dict:
@@ -18,6 +19,10 @@ def _client_kwargs(settings: Settings) -> dict:
         "base_url": settings.anthropic_base_url or DEFAULT_BASE_URL,
         # 429 и перегрузку SDK повторяет с паузой (учитывает retry-after)
         "max_retries": 4,
+        # Поток, в котором 20 секунд не пришло ни байта, — зависание. Замер 15.12.2026 на 115 ответах: первые
+        # данные — до 5,8 с, самая длинная пауза в потоке — 4,5 с; зависший поток держал клиента до 600 секунд
+        # по умолчанию SDK. Обрыв потока агент повторяет один раз, потом пишет клиенту, что ассистент недоступен
+        "timeout": anthropic.Timeout(600.0, read=READ_TIMEOUT, connect=10.0),
     }
 
 

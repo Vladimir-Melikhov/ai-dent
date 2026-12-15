@@ -7,8 +7,8 @@ from decimal import Decimal
 import pytest
 
 from app.ai import pricing
-from app.ai.agent import RETRY_MAX_TOKENS, ROUNDS_EXHAUSTED
-from devtools.fake_anthropic import Reply, fallback, text, thinking, tool_results, tool_use
+from app.ai.agent import RETRY_MAX_TOKENS, ROUNDS_EXHAUSTED, UNSEEN_NOTE
+from devtools.fake_anthropic import Reply, fallback, progress, text, thinking, tool_results, tool_use
 
 from .conftest import (
     admin_sql, add_event, connect, make_ticket, messages_in_db, receive_until, run_async, user_message,
@@ -66,9 +66,10 @@ def test_selection_dialog_with_cards(client, redis_sync, conversation, catalog, 
     with chat(client, redis_sync, conversation) as ws:
         ws.receive_json()
         ws.send_json(user_message("Нужен микроскоп"))
-        # Ответы с текстом заканчиваются assistant_end; ответ только с вызовом инструмента — нет
+        # Ответы с текстом заканчиваются assistant_end; ответ только с вызовом инструмента — нет.
+        # «Посмотрю каталог.» перед поиском — служебная заметка (is_note): клиенту не показывается
         received = receive_until(ws, "assistant_end")
-        received += receive_until(ws, "assistant_end")
+    assert "Посмотрю каталог" not in json.dumps(received, ensure_ascii=False)
 
     statuses = [m["status"] for m in received if m["type"] == "status"]
     assert "searching" in statuses and "preparing" in statuses
@@ -92,8 +93,8 @@ def test_selection_dialog_with_cards(client, redis_sync, conversation, catalog, 
         history = ws.receive_json()["messages"]
     widget = next(m for m in history if m["role"] == "ui")["ui"]
     assert widget["products"][0]["price"] == "3000000.00"
-    # Ответ модели только с вызовом инструмента (без текста) в ленте не показывается
-    assert [m["role"] for m in history] == ["user", "assistant", "ui", "assistant"]
+    # Ответ модели только с вызовом инструмента (без текста или с одной заметкой) в ленте не показывается
+    assert [m["role"] for m in history] == ["user", "ui", "assistant"]
 
 
 def test_request_shape_and_cache(client, redis_sync, conversation, fake_model, knowledge_base):
@@ -105,7 +106,8 @@ def test_request_shape_and_cache(client, redis_sync, conversation, fake_model, k
     request = fake_model.requests[0]
     assert request["model"] == "claude-opus-5-5"
     assert request["fallbacks"] == "default"
-    assert request["thinking"] == {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
+    assert request["thinking"] == {"type": "adaptive", "display": "updates",
+                                   "block_binding": {"prefix_mismatch_behavior": "drop_block"}}
     assert request["output_config"] == {"effort": "low"}
     assert request["tool_choice"] == {"type": "auto"}
     assert request["cache_control"] == {"type": "ephemeral"}
@@ -208,6 +210,68 @@ def test_mid_stream_fallback_keeps_text_and_drops_blocks_before_boundary(
     assert attempts[1]["cost_usd"] == pricing.cost("claude-opus-5", pricing.Tokens(1000, 100))
 
 
+def test_english_note_before_tool_call_never_reaches_client(client, redis_sync, conversation, fake_model):
+    """Живой прогон 15.12.2026: перед вызовом инструмента модель написала «Need … price» — клиенту это не уходит."""
+    fake_model.add(
+        Reply(blocks=[thinking(), text("Need Zumax OMS 2050 price and Zeiss."),
+                      tool_use("search_products", {"query": "микроскоп"})], stop_reason="tool_use"),
+        Reply(blocks=[thinking(), text("**Zumax** OMS 2050 — хороший выбор.")]),
+    )
+    with chat(client, redis_sync, conversation) as ws:
+        ws.receive_json()
+        ws.send_json(user_message("Какой микроскоп?"))
+        received = receive_until(ws, "assistant_end")
+    sent = json.dumps(received, ensure_ascii=False)
+    assert "Need" not in sent
+    deltas = "".join(m["text"] for m in received if m["type"] == "assistant_delta")
+    assert deltas == "**Zumax** OMS 2050 — хороший выбор."
+    assert received[-1]["message"]["text"] == "**Zumax** OMS 2050 — хороший выбор."
+
+    rows = api_rows(conversation["id"])
+    assert [r["content"] for r in rows if r["role"] == "assistant"] == ["", "**Zumax** OMS 2050 — хороший выбор."]
+    assert "Need Zumax" in rows[1]["api"]  # история модели не правится
+
+
+def test_short_russian_note_before_tool_call_is_hidden_but_answer_before_tool_is_shown(
+        client, redis_sync, conversation, fake_model):
+    answer = "Скидку я дать не могу: условия обсуждает менеджер.\nЯ открыл форму заявки — оставьте контакты."
+    fake_model.add(
+        Reply(blocks=[thinking(), text("Нужно найти OPMI Pico в каталоге."),
+                      tool_use("search_products", {"query": "Pico"})], stop_reason="tool_use"),
+        Reply(blocks=[thinking(), text(answer), tool_use("search_products", {"query": "Pico"})],
+              stop_reason="tool_use"),
+        Reply(blocks=[thinking(), text("Готово.")]),
+    )
+    with chat(client, redis_sync, conversation) as ws:
+        ws.receive_json()
+        ws.send_json(user_message("Хочу Zeiss"))
+        received = receive_until(ws, "assistant_end")
+        received += receive_until(ws, "assistant_end")
+    sent = json.dumps(received, ensure_ascii=False)
+    assert "Нужно найти" not in sent
+    ends = [m["message"]["text"] for m in received if m["type"] == "assistant_end"]
+    assert ends == [answer, "Готово."]
+    deltas = "".join(m["text"] for m in received if m["type"] == "assistant_delta")
+    assert deltas == answer + "Готово."
+
+
+def test_short_line_to_client_before_tool_call_is_shown(client, redis_sync, conversation, fake_model):
+    # Живой прогон: «Я открыл форму заявки. Укажите…» перед вызовом формы — ответ клиенту, не заметка
+    line = "Я открыл форму заявки. Укажите в ней телефон и имя, и менеджер перезвонит."
+    fake_model.add(
+        Reply(blocks=[thinking(), text(line), tool_use("open_lead_form", {"topic": "Перезвонить"})],
+              stop_reason="tool_use"),
+        Reply(blocks=[thinking(), text("Пока могу подобрать микроскоп.")]),
+    )
+    with chat(client, redis_sync, conversation) as ws:
+        ws.receive_json()
+        ws.send_json(user_message("Перезвоните мне"))
+        received = receive_until(ws, "assistant_end")
+        received += receive_until(ws, "assistant_end")
+    ends = [m["message"]["text"] for m in received if m["type"] == "assistant_end"]
+    assert ends == [line, "Пока могу подобрать микроскоп."]
+
+
 def test_refusal_of_whole_chain_is_discarded(client, redis_sync, conversation, fake_model):
     fake_model.add(Reply(blocks=[text("Частичный ответ, который нельзя показывать")], stop_reason="refusal",
                          stop_details={"type": "refusal", "category": "bio", "explanation": None}))
@@ -223,7 +287,7 @@ def test_refusal_of_whole_chain_is_discarded(client, redis_sync, conversation, f
 
 
 def test_stream_break_is_retried_once_then_model_unavailable(client, redis_sync, conversation, fake_model):
-    fake_model.add(Reply(blocks=[text("abc")], break_after=4), Reply(blocks=[text("Готово")]))
+    fake_model.add(Reply(blocks=[text("абв")], break_after=4), Reply(blocks=[text("Готово")]))
     with chat(client, redis_sync, conversation) as ws:
         ws.receive_json()
         ws.send_json(user_message("Вопрос"))
@@ -231,12 +295,42 @@ def test_stream_break_is_retried_once_then_model_unavailable(client, redis_sync,
     assert "assistant_discard" in [m["type"] for m in received]
     assert received[-1]["message"]["text"] == "Готово"
 
-    fake_model.add(Reply(blocks=[text("abc")], break_after=4), Reply(blocks=[text("def")], break_after=4))
+    fake_model.add(Reply(blocks=[text("абв")], break_after=4), Reply(blocks=[text("где")], break_after=4))
     with chat(client, redis_sync, conversation) as ws:
         ws.receive_json()
         ws.send_json(user_message("Ещё вопрос"))
         assert receive_until(ws, "error")[-1]["code"] == "model_unavailable"
     assert redis_sync.get("chat:agent_unavailable") == "model"
+
+
+def test_network_drop_mid_stream_is_retried_then_reported(client, redis_sync, conversation, fake_model):
+    # Таймаут чтения посреди потока приходит ошибкой httpx2, а не anthropic — ход не должен зависнуть
+    fake_model.add(Reply(blocks=[text("абв")], drop_after=4), Reply(blocks=[text("Готово")]))
+    with chat(client, redis_sync, conversation) as ws:
+        ws.receive_json()
+        ws.send_json(user_message("Вопрос"))
+        assert receive_until(ws, "assistant_end")[-1]["message"]["text"] == "Готово"
+
+    fake_model.add(Reply(blocks=[text("абв")], drop_after=4), Reply(blocks=[text("где")], drop_after=4))
+    with chat(client, redis_sync, conversation) as ws:
+        ws.receive_json()
+        ws.send_json(user_message("Ещё вопрос"))
+        assert receive_until(ws, "error")[-1]["code"] == "model_unavailable"
+
+
+def test_unexpected_failure_in_turn_reports_error_instead_of_hanging(
+        client, redis_sync, conversation, fake_model, monkeypatch):
+    from app.ai import agent as agent_module
+
+    def broken(blocks):
+        raise RuntimeError("сбой")
+
+    monkeypatch.setattr(agent_module, "clean_blocks", broken)
+    fake_model.add(Reply(blocks=[text("Ответ")]))
+    with chat(client, redis_sync, conversation) as ws:
+        ws.receive_json()
+        ws.send_json(user_message("Вопрос"))
+        assert receive_until(ws, "error")[-1]["code"] == "model_unavailable"
 
 
 def test_overload_does_not_hide_chat_for_everyone(client, redis_sync, conversation, fake_model):
@@ -380,3 +474,62 @@ def test_event_turn_sees_form_and_event(client, redis_sync, conversation, fake_m
     assert messages[1]["role"] == "system" and line in messages[1]["content"]
     # Служебная реплика клиенту не показывается
     assert [m["role"] for m in history] == ["event", "assistant"]
+
+
+def test_answer_hidden_in_progress_update_is_written_again(client, redis_sync, conversation, fake_model):
+    # Живой прогон 15.12.2026: ответ, написанный перед show_comparison, пришёл скрытым блоком мышления,
+    # и клиент получил одни кнопки
+    answer = "Для блога берите AM-2000 PLUS: камера 4K уже в комплекте, наклон оптики без смены позы."
+    fake_model.add(
+        Reply(blocks=[thinking(), tool_use("search_products", {"query": "микроскоп"})], stop_reason="tool_use"),
+        Reply(blocks=[thinking(), progress("Советую AM-2000 PLUS, показываю сравнение."),
+                      tool_use("search_products", {"query": "AM-2000"})], stop_reason="tool_use"),
+        Reply(blocks=[thinking(), text("[[Положить в корзину | Получить КП]]")]),
+        Reply(blocks=[thinking(), text(answer)]),
+    )
+    with chat(client, redis_sync, conversation) as ws:
+        ws.receive_json()
+        ws.send_json(user_message("Микроскоп для блога до 1,5 млн"))
+        received = receive_until(ws, "assistant_end")
+    assert [m["message"]["text"] for m in received if m["type"] == "assistant_end"] == [answer]
+    assert any(m["type"] == "assistant_discard" for m in received)
+    assert len(fake_model.requests) == 4
+    last = fake_model.requests[-1]["messages"]
+    assert last[-1] == {"role": "system", "content": UNSEEN_NOTE}
+    assert last[-2]["role"] == "user" and last[-2]["content"][0]["type"] == "tool_result"
+    assert_append_only(fake_model.requests)
+    assert fake_model.requests[0]["thinking"]["display"] == "updates"
+    assert "thinking-display-updates-2026-08-18" in fake_model.headers[0]["anthropic-beta"]
+    texts = [r["content"] for r in api_rows(conversation["id"]) if r["role"] == "assistant"]
+    assert "[[Положить в корзину | Получить КП]]" not in texts and texts[-1] == answer
+
+
+def test_progress_update_with_full_final_answer_is_not_asked_again(client, redis_sync, conversation, fake_model):
+    answer = ("Подобрал микроскопы под вашу задачу, сравнение выше. " * 5).strip()
+    fake_model.add(
+        Reply(blocks=[thinking(), progress("Ищу микроскопы с камерой."),
+                      tool_use("search_products", {"query": "микроскоп"})], stop_reason="tool_use"),
+        Reply(blocks=[thinking(), text(answer)]),
+    )
+    with chat(client, redis_sync, conversation) as ws:
+        ws.receive_json()
+        ws.send_json(user_message("Микроскоп с камерой"))
+        received = receive_until(ws, "assistant_end")
+    assert [m["message"]["text"] for m in received if m["type"] == "assistant_end"] == [answer]
+    assert not any(m["type"] == "assistant_discard" for m in received)
+    assert len(fake_model.requests) == 2
+
+
+def test_hidden_answer_is_written_again_only_once(client, redis_sync, conversation, fake_model):
+    fake_model.add(
+        Reply(blocks=[thinking(), progress("Советую SLT 3.0."), tool_use("search_products", {"query": "SLT"})],
+              stop_reason="tool_use"),
+        Reply(blocks=[thinking(), text("[[Получить КП]]")]),
+        Reply(blocks=[thinking(), text("[[Получить КП]]")]),
+    )
+    with chat(client, redis_sync, conversation) as ws:
+        ws.receive_json()
+        ws.send_json(user_message("Какую лупу взять?"))
+        received = receive_until(ws, "assistant_end")
+    assert [m["message"]["text"] for m in received if m["type"] == "assistant_end"] == ["[[Получить КП]]"]
+    assert len(fake_model.requests) == 3

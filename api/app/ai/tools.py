@@ -13,7 +13,7 @@ from decimal import Decimal
 from typing import Awaitable, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import Text, and_, cast, func, or_, select, update
+from sqlalchemy import Text, and_, case, cast, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -529,7 +529,11 @@ async def run_search(ctx: ToolContext, args: SearchArgs) -> ToolOutput:
     elif args.sort == "price_desc":
         order = (Product.price_rub.desc().nulls_last(),)
     else:
-        order = (Product.priority.desc(), Product.name.asc())
+        # Сначала товары, у которых слова запроса в названии: «HL8200» — осветитель, а не лупы,
+        # в описании которых он упомянут
+        title = func.concat_ws(" ", Product.name, func.coalesce(Product.sku, ""), Brand.name)
+        in_title = sum((case((title.ilike(_like(t)), 1), else_=0) for t in terms), literal(0))
+        order = (in_title.desc(), Product.priority.desc(), Product.name.asc())
 
     async def fetch(condition):
         stmt = base.where(condition) if condition is not None else base
@@ -717,6 +721,11 @@ async def run_create_quote(ctx: ToolContext, args: QuoteArgs) -> ToolOutput:
     )
 
 
+# Форма видна клиенту под ответом: если ответ уже написан до вызова, второй текст его только повторяет
+FORM_SHOWN = ("Форма показана клиенту. Если в этом ходе ты уже ответил клиенту — заверши ход без текста. "
+              "Иначе коротко ответь на его вопрос и скажи, что указать в форме. Результат придёт событием")
+
+
 async def run_open_order_form(ctx: ToolContext, args: OrderFormArgs) -> ToolOutput:
     """Форма оформления в ленте чата: состав — текущая корзина, данные покупателя клиент вводит сам.
     note — комплектация микроскопа: подставляется в комментарий к заказу, клиент может поправить."""
@@ -725,7 +734,7 @@ async def run_open_order_form(ctx: ToolContext, args: OrderFormArgs) -> ToolOutp
         raise ToolError("корзина пуста — сначала положи товары через cart_set_item")
     note = mask_pii(args.note.strip())
     return ToolOutput({"shown": True, "items_count": summary["count"], "total_rub": summary["total_rub"],
-                       "note": "Форма показана; результат придёт событием"},
+                       "note": FORM_SHOWN},
                       widget={"widget": "order_form", **({"note": note} if note else {})})
 
 
@@ -735,7 +744,7 @@ async def run_open_lead_form(ctx: ToolContext, args: LeadArgs) -> ToolOutput:
         update(Conversation).where(Conversation.id == ctx.owner.conversation_id)
         .values(pending_lead_topic=mask_pii(args.topic))
     )
-    return ToolOutput({"shown": True, "note": "Форма показана; результат придёт событием"},
+    return ToolOutput({"shown": True, "note": FORM_SHOWN},
                       widget={"widget": "lead_form"})
 
 
@@ -838,8 +847,9 @@ TOOLS: list[Tool] = [
         description=(
             "Показать в чате форму оформления заказа по текущей корзине: клиент сам вводит данные покупателя "
             "и доставки. Только при непустой корзине. Результат придёт системным сообщением. "
-            "note — для микроскопа: комплектация, которую собрали с клиентом (модель, крепление, опции с ценами "
-            "из базы знаний), до 1000 символов, без личных данных; подставится в комментарий к заказу."
+            "note — для микроскопа или стоматологической установки: комплектация, которую собрали с клиентом "
+            "(модель, крепление или подача, цвет обивки, опции с ценами из базы знаний), до 1000 символов, без личных "
+            "данных; подставится в комментарий к заказу."
         ),
         args=OrderFormArgs, schema=obj({"note": {"type": "string"}}), run=run_open_order_form, status="preparing",
     ),

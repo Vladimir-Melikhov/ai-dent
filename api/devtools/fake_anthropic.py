@@ -28,6 +28,7 @@ class Reply:
     stop_details: dict | None = None
     http_status: int | None = None  # ошибка до начала потока
     break_after: int | None = None  # обрыв потока после N событий (overloaded_error)
+    drop_after: int | None = None  # сеть рвётся после N событий (httpx2.ReadTimeout)
     input_transformations: list | None = None
     delay: float = 0.0  # пауза между событиями потока, секунды
 
@@ -39,6 +40,11 @@ def text(value: str) -> dict:
 def thinking(signature: str | None = None) -> dict:
     # Отображение рассуждений по умолчанию omitted: текст пустой, подпись есть
     return {"type": "thinking", "thinking": "", "signature": signature or f"sig-{next(_ids)}"}
+
+
+def progress(value: str, signature: str | None = None) -> dict:
+    # display "updates": текст между вызовами инструментов приходит кратким блоком мышления
+    return {"type": "thinking", "thinking": value, "signature": signature or f"sig-{next(_ids)}"}
 
 
 def tool_use(name: str, payload: dict, tool_id: str | None = None) -> dict:
@@ -73,6 +79,9 @@ def sse_events(reply: Reply) -> list[str]:
         elif kind == "thinking":
             events.append(_event("content_block_start", {"type": "content_block_start", "index": index,
                                                          "content_block": {"type": "thinking", "thinking": "", "signature": ""}}))
+            if block.get("thinking"):
+                events.append(_event("content_block_delta", {"type": "content_block_delta", "index": index,
+                                                             "delta": {"type": "thinking_delta", "thinking": block["thinking"]}}))
             events.append(_event("content_block_delta", {"type": "content_block_delta", "index": index,
                                                          "delta": {"type": "signature_delta", "signature": block["signature"]}}))
         elif kind == "tool_use":
@@ -108,6 +117,13 @@ def respond(reply: Reply) -> httpx2.Response:
         return httpx2.Response(reply.http_status, json=body, headers=headers)
     events = sse_events(reply)
     headers["content-type"] = "text/event-stream"
+    if reply.drop_after is not None:
+        async def dropped():
+            for event in events[:reply.drop_after]:
+                yield event.encode()
+            raise httpx2.ReadTimeout("timed out")
+
+        return httpx2.Response(200, headers=headers, content=dropped())
     if not reply.delay:
         return httpx2.Response(200, headers=headers, content="".join(events).encode())
 

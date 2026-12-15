@@ -7,6 +7,8 @@ import uuid
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
+from devtools.fake_anthropic import Reply, text, thinking
+
 from .conftest import add_event, connect, make_ticket, messages_in_db, receive_until, user_message
 
 
@@ -123,8 +125,14 @@ def test_daily_limit_shows_lead_button(client, redis_sync, conversation, chat_se
 # --- один ход на диалог
 
 
+# Короткую строку агент придерживает до конца ответа (служебная заметка или нет — agent.is_note), поэтому
+# для проверок «посреди потока» нужен ответ длиннее одной строки
+LONG_ANSWER = "Первая строка ответа.\n" + "Подробности ответа. " * 30
+
+
 def test_second_message_during_turn_is_busy(client, redis_sync, conversation, fake_model):
     fake_model.delay = 0.05
+    fake_model.add(Reply(blocks=[thinking(), text(LONG_ANSWER)]))
     with connect(client, make_ticket(redis_sync, conversation)) as ws:
         ws.receive_json()
         ws.send_json(user_message("первая"))
@@ -142,6 +150,7 @@ def test_second_message_during_turn_is_busy(client, redis_sync, conversation, fa
 
 def test_stop_discards_current_answer(client, redis_sync, conversation, fake_model):
     fake_model.delay = 0.05
+    fake_model.add(Reply(blocks=[thinking(), text(LONG_ANSWER)]))
     with connect(client, make_ticket(redis_sync, conversation)) as ws:
         ws.receive_json()
         ws.send_json(user_message())
