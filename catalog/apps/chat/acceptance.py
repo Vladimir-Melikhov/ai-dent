@@ -507,7 +507,7 @@ def d8(run: Run, r: Result):
             "Telegram без ПДн — после отдельной правки владельца")
     r.check("событие order_created в диалоге",
             Message.objects.filter(conversation_id=v.conversation_id, event_type="order_created").exists())
-    r.manual.append("Ответ агента на оформленный заказ: благодарит, говорит, что менеджер свяжется в рабочее время")
+    r.manual.append("Ответ агента на оформленный заказ: благодарит, говорит, что менеджер свяжется (часы работы не называет)")
 
 
 def check_invoice_flow(run: Run, r: Result, order: Order, visitor: Visitor, label: str) -> None:

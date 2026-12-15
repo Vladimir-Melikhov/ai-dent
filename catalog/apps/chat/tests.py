@@ -168,8 +168,8 @@ def test_real_knowledge_base_file_imports():
     assert "зачёркн" not in content and "ЗАГЛУШКА" not in content
 
 
-def test_kb_scanners_migration_turns_base_without_scanners_into_file():
-    """0008 на прод-версии без сканеров: раздел 17 из файла и ссылки на него — ровно как в файле; второй прогон — ничего."""
+def test_kb_v2_migration_replaces_active_version_with_file():
+    """0008 на базе 2.0 ничего не делает; 0009 ставит файл целиком новой версией, прежняя остаётся; второй прогон — ничего."""
     import importlib
     from pathlib import Path
 
@@ -177,21 +177,24 @@ def test_kb_scanners_migration_turns_base_without_scanners_into_file():
 
     from .models import KnowledgeBaseVersion
 
-    migration = importlib.import_module("apps.chat.migrations.0008_kb_scanners")
+    scanners = importlib.import_module("apps.chat.migrations.0008_kb_scanners")
+    v2 = importlib.import_module("apps.chat.migrations.0009_kb_v2")
     current = (Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md").read_text(encoding="utf-8").strip()
-    before = current[:current.index("\n\n---\n\n" + migration.HEADING)]
-    for old, new in migration.REPLACEMENTS:
-        assert current.count(new) == 1
-        before = before.replace(new, old)
-    assert "сканер" not in before.lower()
-    KnowledgeBaseVersion.objects.create(content=before, source="admin", is_active=True, char_count=len(before))
+    old = KnowledgeBaseVersion.objects.create(content="Старая база из админки", source="admin", is_active=True, char_count=22)
 
-    migration.add_scanners(django_apps, None)
+    scanners.add_scanners(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 1
+
+    v2.load_v2(django_apps, None)
     active = KnowledgeBaseVersion.objects.get(is_active=True)
-    assert active.content == current and active.char_count == len(current)
-    assert "Aoralscan Elite и Elite Wireless: 3 года" in active.content and "Aoralscan 3 Wireless NEO" in active.content
+    old.refresh_from_db()
+    assert active.content == current and active.char_count == len(current) and active.source == "import"
+    assert not old.is_active and old.content == "Старая база из админки"
+    for heading in ("## 4. Передача менеджеру", "## 10. Каталог луп", "## 25. Интраоральные сканеры", v2.MARKER):
+        assert heading in active.content
+    assert "Labomed" not in active.content and "Мнение консультанта" not in active.content
 
-    migration.add_scanners(django_apps, None)
+    v2.load_v2(django_apps, None)
     assert KnowledgeBaseVersion.objects.count() == 2
 
 

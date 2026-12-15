@@ -107,7 +107,7 @@ if (root) {
     el.className = "chat-event";
     if (number) el.dataset.lead = number;
     el.innerHTML = number
-      ? `<strong>Заявка № ${escapeHTML(number)} отправлена.</strong> Менеджер перезвонит в рабочее время.`
+      ? `<strong>Заявка № ${escapeHTML(number)} отправлена.</strong> Менеджер перезвонит вам.`
       : "<strong>Заявка отправлена.</strong>";
     return el;
   }

@@ -222,6 +222,8 @@ UNTOUCHED = [
     "Есть ли рассрочка на 12 месяцев? Лизинг на 3 года?",
     "Какой у вас адрес? Можно самовывоз со склада в Химках?",
     "Адрес вашего офиса в Москве?",
+    "Какой адрес демонстрации? Адрес и время подскажете?",
+    "Адрес партнёров, где можно примерить лупы?",
     "Микроскоп для эндодонтии, хирургии и протезирования.",
     "Нужен микроскоп с вариоскопом, увеличение 4–25×, дистанция 200–415 мм.",
     "Версия прошивки 2.1.3, кабель HDMI 1.4",
@@ -250,8 +252,8 @@ def test_knowledge_base_is_untouched_except_company_contacts():
         line for line in KB.splitlines()
         if line.strip() and mask_pii(line) != masking.normalize(line)
     ]
-    # Меняются только строки с адресом и почтой компании — они и есть адрес и почта
-    assert changed and all("ул. Волочаевская" in line for line in changed)
+    # Меняется только строка с почтой компании — она и есть почта
+    assert changed and all("aident24@yandex.ru" in line for line in changed)
 
 
 def test_brand_vocabulary_by_sound():

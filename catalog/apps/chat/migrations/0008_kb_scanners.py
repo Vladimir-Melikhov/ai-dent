@@ -60,6 +60,8 @@ def add_scanners(apps, schema_editor):
     if active is None or HEADING in active.content:
         return
     source = (Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md").read_text(encoding="utf-8")
+    if HEADING not in source:
+        return  # файл уже в формате базы 2.0 (сканеры — раздел 25): базу целиком ставит 0009
     content = active.content
     for old, new in REPLACEMENTS:
         content = content.replace(old, new)
