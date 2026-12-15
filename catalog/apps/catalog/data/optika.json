@@ -1160,6 +1160,45 @@
       "source": "https://www.nsella.ru/product/osvetitel_dlya_binokulyarnoy_lupy_led_light_circle_/"
     },
     {
+      "slug": "carl-zeiss-extaro-300-essential",
+      "name": "Carl Zeiss EXTARO 300 Essential",
+      "brand": "Carl Zeiss",
+      "category": "Оптика / Микроскопы",
+      "price": 1983000,
+      "stock_qty": 3,
+      "description": "EXTARO 300 Essential — стоматологический микроскоп Carl Zeiss со встроенной Full HD камерой и вариоскопом Varioskop 230 (200–430 мм) в базовой комплектации: фото и видео записываются на USB, есть выход HDMI. Mora-интерфейс, LightBoost и складной тубус с PROMAG добавляются опционально.",
+      "characteristics": {
+        "Оптика": [
+          "Увеличение: 5 ступеней, 4.0×–25.0×",
+          "Ручной апохроматический переключатель увеличения",
+          "Окуляры: 12,5× или 10×, широкопольные",
+          "Оранжевый и зелёный светофильтры"
+        ],
+        "Рабочие параметры": [
+          "Рабочее расстояние: 200–430 мм (Varioskop 230)",
+          "Освещение: TriLED, свыше 120 000 лк, 5500 К",
+          "Управление: джойстик, свет и рабочее расстояние — одним пальцем"
+        ],
+        "Гарантия и комплектация": [
+          "Carl Zeiss EXTARO 300 Essential",
+          "Голова микроскопа с 5-ступенчатым увеличением",
+          "Встроенный вариоскоп Varioskop 230",
+          "Моторизированная апертура Spot Light",
+          "Встроенная камера: Full HD, запись на USB, HDMI, пульт",
+          "Гарантия: 12 месяцев"
+        ],
+        "Конструкция и аксессуары": [
+          "Тубус с изменяемым углом наклона 180°",
+          "Крепление: напольный штатив, напольное, потолочное, настенное",
+          "Mora-интерфейс — наклон объектива на 25° без смены положения тубуса — опция",
+          "LightBoost — яркость на уровне ксенонового осветителя — опция",
+          "Складной тубус f170/f260 с PROMAG (+50% увеличения) — опция",
+          "Асептический комплект — опция"
+        ]
+      },
+      "source": "https://www.nsella.ru/product/extaro_300_essential/"
+    },
+    {
       "slug": "carl-zeiss-extaro-300-classic-plus",
       "name": "Carl Zeiss EXTARO 300 Classic Plus",
       "brand": "Carl Zeiss",
@@ -1226,7 +1265,7 @@
           "Встроенный вариоскоп Varioskop 230",
           "Mora-интерфейс — наклон объектива на 25° без смены положения тубуса",
           "Моторизированная апертура Spot Light",
-          "Встроенная камера высокого разрешения: запись на USB, Wi-Fi в ZEISS Connect",
+          "Встроенная камера: 4K, запись на USB, Wi-Fi в ZEISS Connect",
           "Гарантия: 12 месяцев"
         ],
         "Конструкция и аксессуары": [
@@ -1280,9 +1319,7 @@
       "source": "https://www.nsella.ru/product/opmi_pico_dent_start_up/"
     }
   ],
-  "move": {
-    "carl-zeiss-extaro-300-essential": "Оптика / Микроскопы"
-  },
+  "move": {},
   "same_photos": {
     "carl-zeiss-extaro-300-classic-plus": "carl-zeiss-extaro-300-essential",
     "carl-zeiss-extaro-300-premium": "carl-zeiss-extaro-300-essential"

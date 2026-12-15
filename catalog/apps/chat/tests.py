@@ -198,6 +198,42 @@ def test_kb_v2_migration_replaces_active_version_with_file():
     assert KnowledgeBaseVersion.objects.count() == 2
 
 
+def test_kb_essential_mora_migration_patches_active_version():
+    """0010 вставляет правило «Essential + Мора дешевле Premium» в активную базу 2.0 — получается ровно текст файла,
+    правки из админки в других местах остаются; второй прогон и база без нужных мест — ничего не меняют."""
+    import importlib
+    from pathlib import Path
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    mora = importlib.import_module("apps.chat.migrations.0010_kb_essential_mora")
+    current = (Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md").read_text(encoding="utf-8").strip()
+    before = current
+    for old, new in mora.PAIRS:
+        assert current.count(new) == 1  # файл и миграция говорят одно и то же
+        before = before.replace(new, old)
+    edited = before + "\n\nПравка из админки"
+    prev = KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
+
+    mora.add_rule(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    prev.refresh_from_db()
+    assert active.content == current + "\n\nПравка из админки" and active.char_count == len(active.content)
+    assert not prev.is_active and prev.content == edited
+    assert "всегда дешевле Premium" in active.content
+
+    mora.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+    KnowledgeBaseVersion.objects.update(is_active=False)
+    KnowledgeBaseVersion.objects.create(content="Переписанная база", source="admin", is_active=True, char_count=17)
+    mora.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 3
+    assert KnowledgeBaseVersion.objects.get(is_active=True).content == "Переписанная база"
+
+
 def test_admin_save_creates_new_active_version(admin_client):
     from .models import KnowledgeBaseVersion
 

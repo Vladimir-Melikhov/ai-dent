@@ -372,17 +372,16 @@ SECOND_FILE = data_file("mikroskopy-ustanovki-skanery.json")
 
 
 def test_import_sorts_optics_into_subcategories(lercher_reference):
-    """Лупы, осветители и микроскопы — в подкатегориях «Оптики», товар с прода переносится из раздела move."""
+    """Лупы, осветители и микроскопы — в подкатегориях «Оптики»; товар, заведённый в админке, переносится в свою."""
     optics = lercher_reference.category
     out = io.StringIO()
     call_command("import_products", stdout=out)
     assert "перенесён: Бинокулярная лупа TTL XC-View 2.8 — из «Оптика» в «Оптика / Бинокулярные лупы»" in out.getvalue()
-    assert "пропущен (нет на сайте): carl-zeiss-extaro-300-essential" in out.getvalue()
     children = list(optics.children.order_by("sort_order").values_list("name", "slug"))
     assert children == [("Бинокулярные лупы", "binokulyarnye-lupy"), ("Осветители", "osvetiteli"),
                         ("Микроскопы", "mikroskopy")]
     counts = {c.name: c.products.count() for c in optics.children.all()}
-    assert counts == {"Бинокулярные лупы": 15, "Осветители": 4, "Микроскопы": 3}
+    assert counts == {"Бинокулярные лупы": 15, "Осветители": 4, "Микроскопы": 4}
     assert not optics.products.exists() and "не разложен" not in out.getvalue()
 
     # Повторный запуск ничего не меняет
@@ -417,7 +416,7 @@ def test_import_second_file_microscopes_units_scanners(lercher_reference):
     assert validate(data) == []
     out = io.StringIO()
     call_command("import_products", OPTIKA_FILE, SECOND_FILE, "--dry-run", stdout=out)
-    assert "Было бы: создан — 47, обновлён — 0, перенесён — 1" in out.getvalue()
+    assert "Было бы: создан — 48, обновлён — 0, перенесён — 1" in out.getvalue()  # 48-й — EXTARO 300 Essential
 
     call_command("import_products", SECOND_FILE, "--only", "alltion-am-5000vfr-fora", "--only",
                  "sirona-intego-vlazhnaya-aspiraciya", "--only", "intraoralnyy-skaner-shining-3d-aoralscan-3",
