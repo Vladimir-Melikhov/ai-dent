@@ -128,6 +128,24 @@ def test_loupe_admin_fields_take_plain_numbers_and_add_units():
     assert NumberField("мм").clean("200") == "200 мм"
     tilt = RangeField("°", single=lambda n, u: f"0–{n}°", allow_fixed=True)
     assert tilt.clean("0-40") == "0–40°" and tilt.clean("фикс") == "фикс"
+    # «—» — производитель значение не указывает; это не «фикс»
+    tilt = RangeField("°", single=lambda n, u: f"0–{n}°", allow_fixed=True, dash=True)
+    assert tilt.clean("—") == tilt.clean("-") == "—" and tilt.clean("нет") == "фикс" and tilt.prepare_value("—") == "—"
+    depth = NumberField("мм", ranges=True, dash=True)
+    assert depth.clean("—") == "—" and depth.clean("170") == "170 мм"
+    view = NumberField("мм", ranges=True)
+    assert view.clean("80-120") == "80–120 мм" and view.prepare_value("80–120 мм") == "80–120"
+    weight = NumberField("г", ranges=True, dash=True, free=True)
+    assert weight.clean("75-80") == "75–80 г" and weight.clean("от 36 г") == "от 36 г"
+    # Значение, которое поле само не записало бы, показывается целиком — пересохранение его не обрезает
+    for text in ("22 г + оправа 25 г", "от 36 г", "75–80 г", "—"):
+        assert weight.clean(weight.prepare_value(text)) == text
+    for field, bad in ((zoom, "4-25"), (view, "120-80"), (view, "100 мм (на 420)"), (depth, "около 20")):
+        try:
+            field.clean(bad)
+            raise AssertionError(f"{bad!r} должно отклоняться")
+        except forms.ValidationError:
+            pass
     try:
         zoom.clean("abc")
         raise AssertionError("нечисловое увеличение должно отклоняться")
@@ -148,6 +166,17 @@ def test_loupe_product_needs_all_parameters(admin_client, eur_product):
     assert not form.is_valid()
     assert {"loupe_kind", "loupe_depth", "loupe_weight", "loupe_tilt", "loupe_vertical", "loupe_optics",
             "loupe_mount"} <= set(form.errors)
+
+    # Прочерк — заполненное поле: производитель цифру не даёт, выдумывать её не нужно
+    form = ProductForm(instance=eur_product, data={
+        "name": "L", "brand": eur_product.brand_id, "category": eur_product.category_id, "price": "1",
+        "currency": "RUB", "stock_qty": "1", "is_loupe": "on", "is_active": "on", "priority": "0", "slug": "l",
+        "loupe_kind": "universal", "loupe_optics": "Кеплеровская", "loupe_mount": "Flip-up",
+        "loupe_depth": "—", "loupe_weight": "—", "loupe_tilt": "—", "loupe_vertical": "—",
+    })
+    form.is_valid()
+    assert not {"loupe_depth", "loupe_weight", "loupe_tilt", "loupe_vertical"} & set(form.errors)
+    assert [form.cleaned_data[n] for n in ("loupe_depth", "loupe_weight", "loupe_tilt", "loupe_vertical")] == ["—"] * 4
 
 
 def content_blocks_formset(product, rf, admin_user, **block):
@@ -261,7 +290,8 @@ def test_import_file_is_valid_and_dry_run_writes_nothing(lercher_reference):
     assert validate(data) == []
     out = io.StringIO()
     call_command("import_products", "--dry-run", stdout=out)
-    assert f"создан — {len(data['products'])}, обновлён — 0, перенесён — 1" in out.getvalue()
+    # XC-View 2.8 уже на сайте (как на проде) — его только переносят в подкатегорию
+    assert f"создан — {len(data['products']) - 1}, обновлён — 0, перенесён — 1" in out.getvalue()
     assert Product.objects.count() == 1 and Category.objects.count() == 1
     assert Product.objects.get().category == lercher_reference.category
 
@@ -352,13 +382,13 @@ def test_import_sorts_optics_into_subcategories(lercher_reference):
     assert children == [("Бинокулярные лупы", "binokulyarnye-lupy"), ("Осветители", "osvetiteli"),
                         ("Микроскопы", "mikroskopy")]
     counts = {c.name: c.products.count() for c in optics.children.all()}
-    assert counts == {"Бинокулярные лупы": 13, "Осветители": 4, "Микроскопы": 3}
+    assert counts == {"Бинокулярные лупы": 15, "Осветители": 4, "Микроскопы": 3}
     assert not optics.products.exists() and "не разложен" not in out.getvalue()
 
     # Повторный запуск ничего не меняет
     out = io.StringIO()
     call_command("import_products", stdout=out)
-    assert "Готово: создан — 0, обновлён — 0, перенесён — 0, пропущен — 23" in out.getvalue()  # 19 из файла и 4 из move
+    assert "Готово: создан — 0, обновлён — 0, перенесён — 0, пропущен — 23" in out.getvalue()  # 22 из файла и 1 из move
 
 
 def test_import_moves_existing_product_and_warns_about_leftovers(lercher_reference):
@@ -387,7 +417,7 @@ def test_import_second_file_microscopes_units_scanners(lercher_reference):
     assert validate(data) == []
     out = io.StringIO()
     call_command("import_products", OPTIKA_FILE, SECOND_FILE, "--dry-run", stdout=out)
-    assert "Было бы: создан — 45, обновлён — 0, перенесён — 1" in out.getvalue()
+    assert "Было бы: создан — 47, обновлён — 0, перенесён — 1" in out.getvalue()
 
     call_command("import_products", SECOND_FILE, "--only", "alltion-am-5000vfr-fora", "--only",
                  "sirona-intego-vlazhnaya-aspiraciya", "--only", "intraoralnyy-skaner-shining-3d-aoralscan-3",
@@ -401,12 +431,45 @@ def test_import_second_file_microscopes_units_scanners(lercher_reference):
     assert list(unit.characteristics) == ["Модуль врача", "Модуль ассистента", "Гарантия и комплектация",
                                           "Конструкция и аксессуары"]
     scanner = Product.objects.get(slug="intraoralnyy-skaner-shining-3d-aoralscan-3")
-    assert scanner.category.name == "Цифровое оборудование" and scanner.stock_qty == 0 and not scanner.in_stock
+    assert (scanner.category.name, scanner.category.parent.name) == ("Сканеры", "Цифровое оборудование")
+    assert scanner.stock_qty == 0 and not scanner.in_stock
     # Порядок групп — как в файле: Postgres хранит ключи jsonb по длине, названия подобраны под это
     scanner.refresh_from_db()
     assert list(scanner.characteristics) == ["Сканирование", "Рабочие параметры", "Программы и аксессуары",
                                              "Гарантия и комплектация"]
     assert not scanner.content_blocks.exists()
+
+
+@pytest.mark.django_db
+def test_migration_scanners_subcategory_and_catalog_order():
+    """0017: разделы по наполнению — Оптика, Цифровое, Установки, Наконечники; сканеры — в «Цифровое / Сканеры»."""
+    import importlib
+
+    from django.apps import apps
+
+    migration = importlib.import_module("apps.catalog.migrations.0017_scanners_subcategory_and_order")
+    tops = {name: Category.objects.create(name=name, sort_order=order) for name, order in
+            [("Оптика", 1), ("Наконечники", 2), ("Цифровое оборудование", 3), ("Установки", 4)]}
+    brand = Brand.objects.create(name="Shining 3D")
+    scanner = Product.objects.create(name="Сканер Elf", slug="intraoralnyy-skaner-shining-3d-aoralscan-elf",
+                                     brand=brand, category=tops["Цифровое оборудование"], price=Decimal("1"))
+    other = Product.objects.create(name="Визиограф", slug="viziograf", brand=brand,
+                                   category=tops["Цифровое оборудование"], price=Decimal("1"))
+
+    migration.forward(apps, None)
+    order = list(Category.objects.filter(parent=None).order_by("sort_order").values_list("name", flat=True))
+    assert order == ["Оптика", "Цифровое оборудование", "Установки", "Наконечники"]
+    scanner.refresh_from_db(); other.refresh_from_db()
+    assert (scanner.category.name, scanner.category.parent_id) == ("Сканеры", tops["Цифровое оборудование"].id)
+    assert other.category_id == tops["Цифровое оборудование"].id  # не сканер — остаётся в разделе
+    migration.forward(apps, None)  # повторно — без второй подкатегории
+    assert Category.objects.filter(name="Сканеры").count() == 1
+
+    migration.backward(apps, None)
+    scanner.refresh_from_db()
+    assert scanner.category_id == tops["Цифровое оборудование"].id and not Category.objects.filter(name="Сканеры")
+    order = list(Category.objects.filter(parent=None).order_by("sort_order").values_list("name", flat=True))
+    assert order == ["Оптика", "Наконечники", "Цифровое оборудование", "Установки"]
 
 
 def test_import_texts_updates_only_description_and_characteristics(lercher_reference):
@@ -447,11 +510,62 @@ def test_import_texts_updates_only_description_and_characteristics(lercher_refer
         call_command("import_products", SECOND_FILE, "--only", elf, "--texts", "--update", stdout=io.StringIO())
 
 
+def test_import_texts_updates_loupe_specs_but_not_order_form(lercher_reference):
+    """--texts у лупы: глубина, вес, угол, вертикаль и поле обзора — из файла; увеличения, расстояния, межзрачковое
+    в форме заказа, цена и остаток — как были. Откат из data/otkat возвращает поле обзора с прода."""
+    from .models import LoupeDistance, LoupeOption
+
+    slf = "binokulyarnye-lupy-slf-zumax"
+    product = Product.objects.create(name="Бинокулярные лупы SLF Zumax", slug=slf, brand=Brand.objects.create(name="Zumax"),
+                                     category=lercher_reference.category, price=Decimal("48500"), stock_qty=35,
+                                     is_loupe=True, loupe_kind="universal", loupe_depth="150 мм", loupe_weight="60 г",
+                                     loupe_tilt="0–30°", loupe_vertical="до 3 мм")
+    # Как в админке на проде: «3» без знака, поле — как ввели; 4.0× в файле нет — его не трогают
+    for zoom, field in (("2.5×", "150 мм"), ("3", "140"), ("3.5×", "130 мм"), ("4.0×", "50 мм")):
+        LoupeOption.objects.create(product=product, zoom=zoom, field_of_view=field)
+    LoupeDistance.objects.create(product=product, distance="420 мм")
+
+    out = io.StringIO()
+    call_command("import_products", OPTIKA_FILE, "--only", slf, "--texts", stdout=out)
+    assert "тексты обновлены: Бинокулярные лупы SLF Zumax" in out.getvalue()
+    product.refresh_from_db()
+    assert (product.loupe_depth, product.loupe_weight, product.loupe_tilt, product.loupe_vertical) == (
+        "—", "—", "0–40°", "до 6 мм")
+    assert dict(product.loupe_options.values_list("zoom", "field_of_view")) == {
+        "2.5×": "80–120 мм", "3": "70–100 мм", "3.5×": "60–84 мм", "4.0×": "50 мм"}
+    assert list(product.loupe_distances.values_list("distance", flat=True)) == ["420 мм"]
+    assert (product.price, product.stock_qty) == (Decimal("48500"), 35)
+    assert "Zumax SLF" in product.characteristics["Гарантия и комплектация"]
+    assert "Глубина фокуса: —" in product.characteristics["Оптика"]
+
+    call_command("import_products", data_file("otkat/2026-12-15-optika.json"), "--only", slf, "--texts",
+                 stdout=io.StringIO())
+    product.refresh_from_db()
+    assert dict(product.loupe_options.values_list("zoom", "field_of_view"))["3"] == "140"
+    assert "Zuma SLF" in product.characteristics["Гарантия и комплектация"]
+    assert product.loupe_tilt == "0–40°"  # прежних параметров в открытых данных нет — откат их не трогает
+
+    # Увеличения, которого у товара нет, — только отметка в выводе, строка в форме заказа не появляется
+    LoupeOption.objects.filter(product=product, zoom="3.5×").delete()
+    out = io.StringIO()
+    call_command("import_products", OPTIKA_FILE, "--only", slf, "--texts", stdout=out)
+    assert "нет увеличения 3.5× — поле обзора не поставлено" in out.getvalue()
+    assert product.loupe_options.count() == 3
+
+
+def test_import_creates_loupe_with_tilt_and_vertical(lercher_reference):
+    call_command("import_products", "--only", "binokulyarnye-lupy-slh-25-zumax-s-osvetitelem-hl8000", stdout=io.StringIO())
+    product = Product.objects.get(slug="binokulyarnye-lupy-slh-25-zumax-s-osvetitelem-hl8000")
+    assert (product.loupe_tilt, product.loupe_vertical, product.loupe_depth) == ("0–40°", "до 6 мм", "—")
+    assert product.loupe_data()["options"] == [{"zoom": "2.5×", "field": "80–120 мм"}]
+
+
 def test_import_every_card_keeps_group_order_in_postgres(lercher_reference):
     """Все карточки обоих файлов: после сохранения в базу группы «Главного о товаре» идут в том же порядке, что в файле."""
     import json
 
-    call_command("import_products", OPTIKA_FILE, SECOND_FILE, stdout=io.StringIO())
+    # --update: XC-View 2.8 уже на сайте (фикстура), его тексты тоже должны записаться из файла
+    call_command("import_products", OPTIKA_FILE, SECOND_FILE, "--update", stdout=io.StringIO())
     for name in (OPTIKA_FILE, SECOND_FILE):
         with open(name, encoding="utf-8") as f:
             data = json.load(f)

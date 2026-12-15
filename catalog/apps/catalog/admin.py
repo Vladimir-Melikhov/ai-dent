@@ -40,13 +40,18 @@ FRAMES = ["Классическая", "Спортивная"]
 
 
 class ProductForm(forms.ModelForm):
-    loupe_depth = NumberField("мм", label="Глубина фокуса, мм", placeholder="200")
-    loupe_weight = NumberField("г", label="Вес, г", placeholder="44")
-    loupe_tilt = RangeField("°", single=lambda n, u: f"0–{n}°", allow_fixed=True, label="Угол наклона, °",
-                            placeholder="0-40 или фикс", help_text="Диапазон, например 0-40. Не регулируется — «фикс».")
-    loupe_vertical = RangeField("мм", single=lambda n, u: f"до {n} {u}", allow_fixed=True,
+    loupe_depth = NumberField("мм", ranges=True, dash=True, label="Глубина фокуса, мм", placeholder="200 или —",
+                              help_text="Число, например 200. Производитель не указывает — «—».")
+    loupe_weight = NumberField("г", ranges=True, dash=True, free=True, label="Вес, г", placeholder="44 или —",
+                               help_text="Число, например 44, или текстом: «от 36 г», «22 г + оправа 25 г». "
+                                         "Производитель не указывает — «—».")
+    loupe_tilt = RangeField("°", single=lambda n, u: f"0–{n}°", allow_fixed=True, dash=True, label="Угол наклона, °",
+                            placeholder="0-40 или фикс",
+                            help_text="Диапазон, например 0-40. Не регулируется — «фикс». Производитель не указывает — «—».")
+    loupe_vertical = RangeField("мм", single=lambda n, u: f"до {n} {u}", allow_fixed=True, dash=True,
                                 label="Вертикальная регулировка, мм", placeholder="6 или фикс",
-                                help_text="Сколько мм хода, например 6. Нет регулировки — «фикс».")
+                                help_text="Сколько мм хода, например 6. Нет регулировки — «фикс». "
+                                          "Производитель не указывает — «—».")
     loupe_optics = forms.ChoiceField(required=False, label="Оптическая система")
     loupe_mount = forms.ChoiceField(required=False, label="Система крепления")
     characteristics = CharacteristicsField(
@@ -74,7 +79,8 @@ class ProductForm(forms.ModelForm):
 
 class LoupeOptionForm(forms.ModelForm):
     zoom = NumberField("×", glue="", label="Увеличение, ×", placeholder="2.8", required=True)
-    field_of_view = NumberField("мм", label="Поле обзора, мм", placeholder="120", required=True)
+    field_of_view = NumberField("мм", ranges=True, label="Поле обзора, мм", placeholder="120 или 80-120",
+                                required=True, help_text="Зависит от рабочей дистанции — диапазон, например 80-120")
 
     class Meta:
         model = LoupeOption

@@ -78,6 +78,20 @@ function syncSidebarFromSelect() {
   setActiveCategory(sel.value);
 }
 
+// В разделе вообще нет товаров (например, «Наконечники») — «скоро заработает»; пусто из-за поиска или фильтров —
+// «ничего не найдено». Есть ли товары в разделе, видно по второму запросу — только когда список пуст.
+async function emptyText(filters) {
+  if (!filters.category) return "Ничего не найдено";
+  const narrowed = filters.q || filters.brand || filters.price_min || filters.price_max || filters.in_stock;
+  if (!narrowed) return "Этот раздел скоро заработает";
+  try {
+    const all = await fetchProducts({ category: filters.category, page: 1 });
+    return all.total ? "Ничего не найдено" : "Этот раздел скоро заработает";
+  } catch {
+    return "Ничего не найдено";
+  }
+}
+
 async function load() {
   const grid = getElement("c-products");
   const count = getElement("c-count");
@@ -86,11 +100,12 @@ async function load() {
   if (!grid) return;
 
   try {
-    const data = await fetchProducts(readFilters());
+    const filters = readFilters();
+    const data = await fetchProducts(filters);
 
     grid.innerHTML = data.items?.length
       ? data.items.map(productCard).join("")
-      : '<p class="empty">Ничего не найдено</p>';
+      : `<p class="empty">${await emptyText(filters)}</p>`;
 
     fitCardImages();
 

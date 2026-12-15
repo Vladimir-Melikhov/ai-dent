@@ -21,8 +21,10 @@
 в другой категории, его переносят в категорию из файла. Раздел move — товары, которых нет в products (заведены
 в админке): «адрес → категория», их только переносят.
 --update перезаписывает у таких товаров всё, кроме фото и других блоков: название, цену, остаток, тексты, параметры лупы.
---texts — только описание и «Главное о товаре» (исправить карточку на проде, не трогая цену, остаток и правки
-в админке остальных полей).
+--texts — только описание, «Главное о товаре» и у луп параметры для сравнения: глубина, вес, угол наклона,
+вертикальная регулировка и поле обзора у каждого увеличения (исправить карточку на проде, не трогая цену, остаток,
+увеличения, расстояния, оправы и межзрачковое в форме заказа). Параметр лупы ставится, только если его ключ есть
+в файле (пустая строка — очистить); поле обзора — только у увеличений, которые уже есть у товара.
 Всё в одной транзакции: ошибка в любом товаре — не загружается ничего.
 """
 import json
@@ -51,6 +53,8 @@ PHOTOS_DIR = DEFAULT_FILE.parent / "photos"
 KINDS = {Product.LoupeKind.UNIVERSAL, Product.LoupeKind.INDIVIDUAL}
 REQUIRED = ("slug", "name", "brand", "category", "price", "stock_qty", "description", "characteristics")
 STATUSES = ("создан", "обновлён", "перенесён", "пропущен")
+# Параметры лупы для сравнения в чате: поле товара → ключ в разделе loupe файла
+LOUPE_SPECS = {"loupe_depth": "depth", "loupe_weight": "weight", "loupe_tilt": "tilt", "loupe_vertical": "vertical"}
 
 
 def category_path(path: str) -> list[str]:
@@ -129,7 +133,8 @@ class Command(BaseCommand):
         parser.add_argument("--update", action="store_true",
                             help="перезаписать товары, которые уже есть (фото не трогаются)")
         parser.add_argument("--texts", action="store_true",
-                            help="у товаров, которые уже есть, обновить только описание и «Главное о товаре»")
+                            help="у товаров, которые уже есть, обновить только описание, «Главное о товаре» "
+                                 "и параметры лупы (глубина, вес, угол, вертикаль, поле обзора)")
         parser.add_argument("--hidden", action="store_true",
                             help="новые товары не показывать на сайте, пока не добавлены фото (включить в админке)")
         parser.add_argument("--replace-photos", action="store_true",
@@ -194,8 +199,10 @@ class Command(BaseCommand):
         if product and options["texts"]:
             product.description = item["description"]
             product.characteristics = item["characteristics"]
-            product.save(update_fields=["description", "characteristics", "updated_at"])
-            self.stdout.write(f"  тексты обновлены: {product.name}")
+            fields = ["description", "characteristics", "updated_at"]
+            notes = self.loupe_specs(product, item.get("loupe"), fields) if product.is_loupe else []
+            product.save(update_fields=fields)
+            self.stdout.write(f"  тексты обновлены: {product.name}" + (f" [{'; '.join(notes)}]" if notes else ""))
             return "обновлён"
         if product and not options["update"]:
             added = self.add_photos(product)
@@ -223,8 +230,8 @@ class Command(BaseCommand):
         product.loupe_kind = loupe["kind"] if loupe else ""
         product.loupe_optics = loupe.get("optics", "") if loupe else ""
         product.loupe_mount = loupe.get("mount", "") if loupe else ""
-        product.loupe_depth = loupe.get("depth", "") if loupe else ""
-        product.loupe_weight = loupe.get("weight", "") if loupe else ""
+        for field, key in LOUPE_SPECS.items():
+            setattr(product, field, loupe.get(key, "") if loupe else "")
         product.save()
 
         self.loupe_rows(product, loupe)
@@ -345,6 +352,27 @@ class Command(BaseCommand):
             self.stdout.write(self.style.WARNING(
                 f"  не разложен: {product.name} (/product/{product.slug}/) — лежит в «{product.category.name}», "
                 "а у неё есть подкатегории"))
+
+    def loupe_specs(self, product: Product, loupe: dict | None, fields: list[str]) -> list[str]:
+        """--texts у лупы: параметры для сравнения, чьи ключи есть в файле, и поле обзора у тех увеличений, что уже
+        есть у товара (сами увеличения, расстояния, оправы и межзрачковое в форме заказа не трогаются)."""
+        if not loupe:
+            return []
+        notes = []
+        for field, key in LOUPE_SPECS.items():
+            if key in loupe:
+                setattr(product, field, loupe[key])
+                fields.append(field)
+        files = {number(z["zoom"]): z["field"] for z in loupe.get("zooms", []) if "field" in z}
+        rows = {number(o.zoom): o for o in product.loupe_options.all()}
+        for zoom, field in files.items():
+            row = rows.get(zoom)
+            if row is None:
+                notes.append(f"нет увеличения {zoom:g}× — поле обзора не поставлено")
+            elif row.field_of_view != field:
+                row.field_of_view = field
+                row.save(update_fields=["field_of_view"])
+        return notes
 
     def loupe_rows(self, product: Product, loupe: dict | None):
         """Увеличения, расстояния, оправы и межзрачковое — заново из файла, порядок как в админке."""
