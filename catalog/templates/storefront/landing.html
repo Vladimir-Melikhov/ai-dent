@@ -263,13 +263,16 @@
          </div>
    
          <div class="optics-product" aria-hidden="true">
-           <img src="{% static 'img/scaner.webp' %}" alt="" loading="lazy" decoding="async">
+           <img src="{% static 'img/scaner-elite.webp' %}" alt="" loading="lazy" decoding="async">
          </div>
    
          <div class="optics-side">
            <div class="optics-side__line"></div>
            <div class="optics-side__title">Решения</div>
            <a href="{% url 'storefront:catalog' %}?category=skanery" class="optics-side__item">Сканеры</a>
+           <a href="{% url 'storefront:catalog' %}?category=skanery&q=wireless" class="optics-side__item">Беспроводные</a>
+           <a href="{% url 'storefront:catalog' %}?category=skanery&q=shining" class="optics-side__item">Shining 3D</a>
+           <a href="{% url 'storefront:catalog' %}?category=skanery&q=dentsply" class="optics-side__item">Dentsply Sirona</a>
          </div>
    
        </div>
@@ -322,6 +325,8 @@
            <div class="optics-side__line"></div>
            <div class="optics-side__title">Решения</div>
            <a href="{% url 'storefront:catalog' %}?category=ustanovki" class="optics-side__item">Стандарт</a>
+           <a href="{% url 'storefront:catalog' %}?category=ustanovki&q=влажной" class="optics-side__item">Влажная аспирация</a>
+           <a href="{% url 'storefront:catalog' %}?category=ustanovki&q=сухой" class="optics-side__item">Сухая аспирация</a>
          </div>
    
        </div>
@@ -373,6 +378,7 @@
          <div class="optics-side">
            <div class="optics-side__line"></div>
            <div class="optics-side__title">Решения</div>
+           <div class="optics-side__soon">Скоро появятся</div>
            <a href="{% url 'storefront:catalog' %}?category=nakonechniki&q=турбинные" class="optics-side__item">Турбинные</a>
            <a href="{% url 'storefront:catalog' %}?category=nakonechniki&q=понижающие" class="optics-side__item">Понижающие</a>
            <a href="{% url 'storefront:catalog' %}?category=nakonechniki&q=хирургические" class="optics-side__item">Хирургические</a>

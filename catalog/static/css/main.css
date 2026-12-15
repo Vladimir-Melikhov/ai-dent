@@ -1380,6 +1380,24 @@
       }
       
       
+      /* «Скоро появятся» под заголовком «Решения» раздела, где товаров ещё нет (наконечники) */
+      .optics-side__soon {
+        margin-top: -10px;
+      
+        margin-bottom: 4px;
+      
+        font-size: 9px;
+      
+        font-weight: 600;
+      
+        letter-spacing: 0.16em;
+      
+        text-transform: uppercase;
+      
+        color: #9aa4ae;
+      }
+      
+      
       /* ============================================================
          СВЕТЯЩИЕСЯ ЛИНИИ ПО КАТЕГОРИЯМ
          ============================================================ */
@@ -1562,32 +1580,35 @@
          ЦИФРОВОЙ ОТДЕЛ — СКАНЕР
          ============================================================ */
       
+      /* Aoralscan Elite на подставке: картинка стоит на нижней линии блока, провод упирается в линию */
       .cat-section[data-category="skanery"] .optics-product {
         position: absolute;
       
-        left: 72%;
-        right: auto;
+        /* справа, как «Решения»: провод проходит под списком и упирается в линию */
+        left: auto;
+        right: 62px;
       
-        top: -19px;
+        /* блок 370px, контент 300px — опустить на разницу и ещё на 1px, чтобы провод касался линии */
+        top: auto;
+        bottom: -71px;
       
-        width: clamp(350px, 30vw, 420px);
-        height: 450px;
+        width: 580px;
+        height: auto;
       
-        transform:
-          translateX(-50%)
-          rotate(90deg);
+        transform: none;
       
         display: flex;
-        align-items: flex-start;
+        align-items: flex-end;
         justify-content: center;
       
         z-index: 4;
       }
       
       .cat-section[data-category="skanery"] .optics-product img {
-        width: 100%;
-        max-width: 420px;
+        width: 580px;
+        max-width: none;
         height: auto;
+        transform-origin: 50% 100%;
       }
       
       
@@ -1928,15 +1949,15 @@
       
         .cat-section[data-category="skanery"] .optics-product {
           left: 76%;
-          top: -15px;
+          /* блок 260px, контент 250px */
+          top: auto;
+          bottom: -10px;
       
           width: min(78vw, 330px);
       
-          height: 310px;
+          height: auto;
       
-          transform:
-            translateX(-50%)
-            rotate(90deg);
+          transform: translateX(-50%);
         }
       
         .cat-section[data-category="skanery"] .optics-product img {
@@ -1995,40 +2016,25 @@
        DESKTOP — СКАНЕР
        ============================================================ */
     
-    @media (min-width: 679px) {
-    
-      .cat-section[data-category="skanery"] .optics-product {
-        width: 450px;
-        height: 450px;
-      }
-    
-      .cat-section[data-category="skanery"] .optics-product img {
-        width: 450px;
-        max-width: 450px;
-      }
-    
-    }
     
     
     /* ============================================================
        DESKTOP — ВЫСОТА РАЗДЕЛА
        ============================================================ */
     
-    @media (min-width: 679px) {
-    
-      .cat-section[data-category="skanery"] .cat-panel--feature {
-        min-height:410px;
-      }
-
-    }
 
 
-    /* ПЛАНШЕТ — сканеры правее, не заходят на заголовок */
+    /* ПЛАНШЕТ — «Решений» нет: сканер у правого края, меньше, не заходит на заголовок */
 
     @media (min-width: 679px) and (max-width: 1100px) {
 
+      .cat-section[data-category="skanery"] .optics-product,
+      .cat-section[data-category="skanery"] .optics-product img {
+        width: min(52vw, 560px);
+      }
+
       .cat-section[data-category="skanery"] .optics-product {
-        left: 80%;
+        right: 2vw;
       }
 
     }
@@ -2040,8 +2046,18 @@
     
     @media (max-width: 678px) {
     
+      /* у правого края, провод упирается в нижнюю линию */
       .cat-section[data-category="skanery"] .optics-product {
-        left: 88% !important;
+        left: auto !important;
+        right: 0;
+        bottom: -11px;
+        width: 250px;
+        transform: none;
+      }
+
+      .cat-section[data-category="skanery"] .optics-product img {
+        width: 250px;
+        max-width: 250px;
       }
     
     }
@@ -2054,7 +2070,7 @@
     @media (max-width: 678px) {
     
       .cat-section[data-category="skanery"] .cat-panel--feature {
-        min-height: 299px !important;
+        min-height: 260px !important;
       }
     
     }
