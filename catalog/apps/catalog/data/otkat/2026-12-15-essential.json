@@ -1,8 +1,8 @@
 {
   "about": "Откат карточек Carl Zeiss EXTARO 300 Essential и Premium: описание и «Главное о товаре», какими они были на сайте 15.12.2026 до правки (у Essential характеристики в группах «Базовая комплектация» и «Аксессуары к дооснащению», у Premium камера — «высокого разрешения»). Применять: import_products apps/catalog/data/otkat/2026-12-15-essential.json --texts",
-  "brands": [
-    "Carl Zeiss"
-  ],
+  "brands": {
+    "Carl Zeiss": "Германия"
+  },
   "products": [
     {
       "slug": "carl-zeiss-extaro-300-essential",

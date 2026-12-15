@@ -198,9 +198,21 @@ def test_kb_v2_migration_replaces_active_version_with_file():
     assert KnowledgeBaseVersion.objects.count() == 2
 
 
+def kb_without(path, *names):
+    """Текст файла базы без правок перечисленных миграций (от новой к старой): какой база была до них."""
+    import importlib
+
+    text = path.read_text(encoding="utf-8").strip()
+    for name in names:
+        for old, new in importlib.import_module(f"apps.chat.migrations.{name}").PAIRS:
+            assert text.count(new) == 1  # файл и миграция говорят одно и то же
+            text = text.replace(new, old)
+    return text
+
+
 def test_kb_essential_mora_migration_patches_active_version():
-    """0010 вставляет правило «Essential + Мора дешевле Premium» в активную базу 2.0 — получается ровно текст файла,
-    правки из админки в других местах остаются; второй прогон и база без нужных мест — ничего не меняют."""
+    """0010 вставляет правило «Essential + Мора дешевле Premium» в активную базу 2.0 — получается ровно текст файла
+    без правок 0011, правки из админки в других местах остаются; второй прогон и база без нужных мест — ничего не меняют."""
     import importlib
     from pathlib import Path
 
@@ -209,7 +221,8 @@ def test_kb_essential_mora_migration_patches_active_version():
     from .models import KnowledgeBaseVersion
 
     mora = importlib.import_module("apps.chat.migrations.0010_kb_essential_mora")
-    current = (Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md").read_text(encoding="utf-8").strip()
+    # база, какой она была после 0010: правки следующей миграции (0011) откатываются
+    current = kb_without(Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md", "0011_kb_zeiss_modes")
     before = current
     for old, new in mora.PAIRS:
         assert current.count(new) == 1  # файл и миграция говорят одно и то же
@@ -232,6 +245,41 @@ def test_kb_essential_mora_migration_patches_active_version():
     mora.add_rule(django_apps, None)
     assert KnowledgeBaseVersion.objects.count() == 3
     assert KnowledgeBaseVersion.objects.get(is_active=True).content == "Переписанная база"
+
+
+def test_kb_zeiss_modes_migration_patches_active_version():
+    """0011: у Essential режимов TrueLight, NoGlare, Fluorescence нет, у Classic Plus и Premium — за доплату; «набора для
+    режимов» больше нет. В активную базу вносятся только эти места — получается ровно текст файла, правка из админки
+    остаётся; второй прогон и переписанная база — без изменений."""
+    import importlib
+    from pathlib import Path
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    modes = importlib.import_module("apps.chat.migrations.0011_kb_zeiss_modes")
+    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    current = path.read_text(encoding="utf-8").strip()
+    edited = kb_without(path, "0011_kb_zeiss_modes") + "\n\nПравка из админки"
+    assert "набор для режимов визуализации" in edited.lower()
+    prev = KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
+
+    modes.fix_modes(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    prev.refresh_from_db()
+    assert active.content == current + "\n\nПравка из админки" and active.char_count == len(active.content)
+    assert not prev.is_active and prev.content == edited
+    assert "набор для режимов" not in active.content.lower() and "Набор и модули" not in active.content
+    assert "У Essential режимов нет и добавить их нельзя" in active.content
+
+    modes.fix_modes(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+    KnowledgeBaseVersion.objects.update(is_active=False)
+    KnowledgeBaseVersion.objects.create(content="Переписанная база", source="admin", is_active=True, char_count=17)
+    modes.fix_modes(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 3
 
 
 def test_admin_save_creates_new_active_version(admin_client):

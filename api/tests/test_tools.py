@@ -262,6 +262,28 @@ def test_comparison_hides_working_distance():
     assert "Рабочее" not in text and "360" not in text
 
 
+def test_microscope_filters_are_a_main_row_even_when_equal():
+    """Светофильтры микроскопов — в главных строках сравнения, сразу за увеличением и освещением, даже если одинаковые:
+    по ним видно, у кого есть TrueLight, NoGlare, флуоресценция."""
+    from types import SimpleNamespace as N
+
+    from app.ai.tools import comparison_view
+
+    def scope(i, filters, eyepieces):
+        chars = {"Оптика": ["Увеличение: 5 ступеней, 4.0×–25.0×", f"Окуляры: {eyepieces}", f"Светофильтры: {filters}"],
+                 "Рабочие параметры": ["Освещение: TriLED, свыше 120 000 лк, 5500 К", "Гарантия: 12 месяцев"]}
+        return N(id=i, slug=f"s{i}", name=f"Микроскоп {i}", brand=N(name="B", country="Германия"), price_rub=100 * i,
+                 stock_qty=1, characteristics=chars)
+
+    view = comparison_view([scope(1, "оранжевый, зелёный", "12,5×"),
+                            scope(2, "оранжевый, зелёный; TrueLight, NoGlare, Fluorescence — опция", "10×")])
+    assert [r["name"] for r in view["rows"]] == ["Увеличение", "Освещение", "Светофильтры", "Окуляры"]
+    assert view["rows"][2]["values"][1] == "оранжевый, зелёный; TrueLight, NoGlare, Fluorescence — опция"
+
+    same = comparison_view([scope(1, "жёлтый, зелёный", "12,5×"), scope(2, "жёлтый, зелёный", "10×")])
+    assert ["Светофильтры", ["жёлтый, зелёный"] * 2] in [[r["name"], r["values"]] for r in same["rows"]]
+
+
 def test_comparison_shortens_names():
     from types import SimpleNamespace as N
 
