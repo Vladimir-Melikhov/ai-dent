@@ -2024,17 +2024,18 @@
     
 
 
-    /* ПЛАНШЕТ — «Решений» нет: сканер у правого края, меньше, не заходит на заголовок */
+    /* ПЛАНШЕТ — «Решений» нет: сканер у правого края, размер не зависит от ширины экрана
+       (на узком планшете заходит на текст под маской, как картинки других разделов) */
 
     @media (min-width: 679px) and (max-width: 1100px) {
 
       .cat-section[data-category="skanery"] .optics-product,
       .cat-section[data-category="skanery"] .optics-product img {
-        width: min(52vw, 560px);
+        width: 540px;
       }
 
       .cat-section[data-category="skanery"] .optics-product {
-        right: 2vw;
+        right: 0;
       }
 
     }
@@ -2046,18 +2047,19 @@
     
     @media (max-width: 678px) {
     
-      /* у правого края, провод упирается в нижнюю линию */
+      /* у правого края, провод упирается в нижнюю линию; на широком телефоне крупнее */
       .cat-section[data-category="skanery"] .optics-product {
         left: auto !important;
         right: 0;
-        bottom: -11px;
+        /* блок 290px, контент 250px */
+        bottom: -41px;
         width: 250px;
         transform: none;
       }
 
       .cat-section[data-category="skanery"] .optics-product img {
-        width: 250px;
-        max-width: 250px;
+        width: 100%;
+        max-width: 460px;
       }
     
     }
@@ -2069,8 +2071,9 @@
     
     @media (max-width: 678px) {
     
+      /* заголовок в две строки — блок выше на 30px, иначе кнопка прилипает к нижней линии */
       .cat-section[data-category="skanery"] .cat-panel--feature {
-        min-height: 260px !important;
+        min-height: 290px !important;
       }
     
     }
@@ -2372,6 +2375,28 @@
     );
   }
 }
+
+/* Широкий телефон (481–678px): сканер крупнее и у правого края, провод уходит за край;
+   прозрачность — только узкой полосой у левого края картинки. Остальные картинки как на телефоне */
+@media (min-width: 481px) and (max-width: 678px) {
+  .cat-section[data-category="skanery"] .optics-product img {
+    --optics-fade: linear-gradient(
+      to right,
+      transparent 0%,
+      rgba(0, 0, 0, .4) 12%,
+      rgba(0, 0, 0, .85) 24%,
+      #000 32%,
+      #000 100%
+    );
+    opacity: 1;
+  }
+
+  .cat-section[data-category="skanery"] .optics-product {
+    /* -80px от края экрана: контент блока отстоит от края на 16px */
+    right: -96px;
+    width: clamp(370px, 74vw, 460px);
+  }
+}
 /* MOBILE HERO — адаптация */
 
 @media (max-width: 678px) {
@@ -2461,5 +2486,27 @@
     font-size: 12.5px;
     font-weight: 700;
     text-decoration: none;
+  }
+}
+
+
+/* Телефон: фон блоков разделов на всю ширину экрана (как линии между ними) — без полей по 16px,
+   на которых обрывались дуги фона. Текст и картинки на прежних местах: отступ 16px у контента */
+@media (max-width: 678px) {
+  .cat-section--feature {
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+
+  .cat-section--feature .optics-content {
+    margin-left: 16px;
+    margin-right: 16px;
+  }
+}
+
+/* сканер на узком телефоне — у самого края экрана (на широком — правило выше, -66px) */
+@media (max-width: 480px) {
+  .cat-section[data-category="skanery"] .optics-product {
+    right: -16px;
   }
 }
