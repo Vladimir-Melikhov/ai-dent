@@ -151,6 +151,17 @@ MAX_FACT_LEN = 70  # длиннее — это маркетинговая фра
                    # «6 ступеней — 2,3×, 3,8×, …» у Alltion и Zumax, освещение у Zumax, крепление у Zeiss
 MAX_LABEL_LEN = 24
 CATEGORY_PREFIX = re.compile(r"^бинокуляр\w*\s+луп\w*\s+", re.IGNORECASE)
+# В шапке колонки сравнения — только модель, как у луп: тип товара уже в заголовке таблицы, бренд — строкой ниже
+TYPE_PREFIX = re.compile(r"^(бинокуляр\w*\s+луп\w*|интраоральн\w*\s+сканер\w*|стоматологическ\w*\s+установк\w*"
+                         r"|осветител\w*|микроскоп\w*)\s+", re.IGNORECASE)
+
+
+def model_name(name: str, brand: str) -> str:
+    """«Интраоральный сканер Shining 3D Aoralscan Elf» → «Aoralscan Elf», «Carl Zeiss EXTARO 300» → «EXTARO 300»."""
+    rest = TYPE_PREFIX.sub("", name)
+    if brand and rest.lower().startswith(brand.lower() + " "):
+        rest = rest[len(brand) + 1:]
+    return rest.strip() or name
 HIDDEN_WORDS = ("рабоч",)  # рабочее расстояние зависит от посадки: в сравнение не выносим
 
 def short(text: str, limit: int) -> str:
@@ -358,7 +369,7 @@ def comparison_view(products: list[Product]) -> dict:
              else categories.pop() if len(categories) == 1 else "Сравнение")
     for item in view["products"]:
         item["full_name"] = item["name"]
-        item["name"] = short(CATEGORY_PREFIX.sub("", item["name"]) or item["name"], 40)
+        item["name"] = short(model_name(item["name"], item["brand"]), 40)
         item["cheapest"] = cheapest is not None and item["price_rub"] == cheapest
         item["badge"] = badges.get(item["id"], "")
         item["image"] = images.get(item["id"])
