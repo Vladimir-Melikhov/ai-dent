@@ -306,6 +306,28 @@ def test_kb_zeiss_comparison_migration_adds_rule():
     assert KnowledgeBaseVersion.objects.count() == 2
 
 
+def test_kb_alltion_zumax_soft_migration_adds_amendment():
+    """0013: поправка «акцент на Alltion мягкий» добавляется к правилу 6, само правило не меняется."""
+    import importlib
+    from pathlib import Path
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    rule = importlib.import_module("apps.chat.migrations.0013_kb_alltion_zumax_soft")
+    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    edited = kb_without(path, "0013_kb_alltion_zumax_soft") + "\n\nПравка из админки"
+    assert "акцент мягкий" not in edited and "Zumax при этом не принижать." in edited
+    KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
+
+    rule.add_rule(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    assert active.content == path.read_text(encoding="utf-8").strip() + "\n\nПравка из админки"
+    rule.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+
 def test_admin_save_creates_new_active_version(admin_client):
     from .models import KnowledgeBaseVersion
 
