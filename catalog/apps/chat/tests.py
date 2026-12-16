@@ -282,6 +282,30 @@ def test_kb_zeiss_modes_migration_patches_active_version():
     assert KnowledgeBaseVersion.objects.count() == 3
 
 
+def test_kb_zeiss_comparison_migration_adds_rule():
+    """0012: правило «как сравнивать Zeiss» вставляется в активную базу — получается ровно текст файла, правка из
+    админки остаётся; второй прогон ничего не меняет."""
+    import importlib
+    from pathlib import Path
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    rule = importlib.import_module("apps.chat.migrations.0012_kb_zeiss_comparison")
+    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    edited = kb_without(path, "0012_kb_zeiss_comparison") + "\n\nПравка из админки"
+    assert "Сравнение Zeiss" not in edited
+    KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
+
+    rule.add_rule(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    assert active.content == path.read_text(encoding="utf-8").strip() + "\n\nПравка из админки"
+    assert "без Premium" in active.content
+    rule.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+
 def test_admin_save_creates_new_active_version(admin_client):
     from .models import KnowledgeBaseVersion
 
