@@ -328,6 +328,50 @@ def test_kb_alltion_zumax_soft_migration_adds_amendment():
     assert KnowledgeBaseVersion.objects.count() == 2
 
 
+def test_kb_mora_fora_viewpivot_migration_adds_amendments():
+    """0014: «Мора, FORA и ViewPivot — одно и то же» добавляется к глоссарию и к ответу про отличия, старый текст на месте."""
+    import importlib
+    from pathlib import Path
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    rule = importlib.import_module("apps.chat.migrations.0014_kb_mora_fora_viewpivot")
+    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    edited = kb_without(path, "0014_kb_mora_fora_viewpivot") + "\n\nПравка из админки"
+    assert "Мора, FORA и ViewPivot — по сути одно и то же" not in edited
+    KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
+
+    rule.add_rule(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    assert active.content == path.read_text(encoding="utf-8").strip() + "\n\nПравка из админки"
+    rule.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+
+def test_kb_beam_splitter_migration_adds_amendments():
+    """0015: делитель луча для внешней камеры, телефона и ассистентского тубуса — к глоссарию и вопросам, старый текст на месте."""
+    import importlib
+    from pathlib import Path
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    rule = importlib.import_module("apps.chat.migrations.0015_kb_beam_splitter")
+    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    edited = kb_without(path, "0015_kb_beam_splitter") + "\n\nПравка из админки"
+    assert "Можно ли снимать на телефон" not in edited
+    KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
+
+    rule.add_rule(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    assert active.content == path.read_text(encoding="utf-8").strip() + "\n\nПравка из админки"
+    rule.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+
 def test_admin_save_creates_new_active_version(admin_client):
     from .models import KnowledgeBaseVersion
 
