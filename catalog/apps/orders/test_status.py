@@ -154,6 +154,58 @@ def test_ip_and_individual_contact_is_buyer(client, products, django_capture_on_
     assert buyer_lines(person)[0] == "Петрова Анна"
 
 
+@pytest.fixture
+def scope(products):
+    from apps.catalog.models import Category
+
+    category = Category.objects.create(name="Микроскопы")
+    assert category.slug == "mikroskopy"
+    product = products["usd"]
+    product.category = category
+    product.characteristics = {"Конструкция": ["Крепление: напольное на колёсах или потолочное"]}
+    product.save()
+    return product
+
+
+def test_mounts_split_order_and_invoice_lines(client, products, scope, django_capture_on_commit_callbacks):
+    """Два одинаковых микроскопа с разным креплением — две строки заказа и счёта, цена та же."""
+    from .invoice import invoice_lines
+
+    add(client, scope, 2)
+    cart = client.get("/cart/").json()["items"][0]
+    assert cart["mounts"] == ["напольное на колёсах", "потолочное"]
+    with django_capture_on_commit_callbacks(execute=True):
+        response = chat_order(client, mounts={str(scope.pk): ["напольное на колёсах", "потолочное"]})
+    assert response.status_code == 200, response.content.decode()
+    order = Order.objects.get()
+    assert [(i.product_name, i.quantity, i.unit_price) for i in order.items.order_by("pk")] == [
+        ("Микроскоп Labomed (крепление: напольное на колёсах)", 1, Decimal("95500")),
+        ("Микроскоп Labomed (крепление: потолочное)", 1, Decimal("95500"))]
+    assert order.total_amount == Decimal("191000")
+    confirmed = change_status(order, S.CONFIRMED, actor=OrderStatusHistory.Actor.DIRECTOR)
+    assert confirmed.total_amount == Decimal("191000")  # пересчёт по курсу с креплением не ломается
+    assert [line["name"] for line in invoice_lines(confirmed)] == [
+        "Микроскоп Labomed (крепление: напольное на колёсах)", "Микроскоп Labomed (крепление: потолочное)"]
+
+
+@pytest.mark.parametrize("picked", [None, "потолочное", ["", ""], ["на орбите", {"a": 1}], []])
+def test_order_goes_without_mount_when_something_is_off(client, scope, picked, django_capture_on_commit_callbacks):
+    add(client, scope, 2)
+    with django_capture_on_commit_callbacks(execute=True):
+        response = chat_order(client, mounts={str(scope.pk): picked})
+    assert response.status_code == 200
+    item = Order.objects.get().items.get()
+    assert (item.product_name, item.quantity, item.selected_options) == ("Микроскоп Labomed", 2, [])
+
+
+def test_mount_is_ignored_for_other_products(client, products, django_capture_on_commit_callbacks):
+    add(client, products["loupe"])
+    assert client.get("/cart/").json()["items"][0]["mounts"] == []
+    with django_capture_on_commit_callbacks(execute=True):
+        assert chat_order(client, mounts={str(products["loupe"].pk): ["потолочное"]}).status_code == 200
+    assert "крепление" not in Order.objects.get().items.get().product_name
+
+
 def test_chat_order_rejects_changed_cart(client, products):
     """Заказ из чата: состав изменился после показа формы — 409, заказ не создан."""
     add(client, products["loupe"])

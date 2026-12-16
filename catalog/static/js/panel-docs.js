@@ -26,13 +26,26 @@
     if (data.qty) $('.l-qty', row).value = data.qty;
     if (data.discount) $('.l-disc', row).value = data.discount;
     recalc();
+    if (data.mount) $('.l-mount', row).value = data.mount;
     return row;
+  }
+
+  // Крепление есть только у микроскопов; список пересобирается, когда в строке выбран другой товар
+  function syncMount(row, product) {
+    const select = $('.l-mount', row);
+    const id = product ? String(product.id) : '';
+    if (select.dataset.product === id) return;
+    select.dataset.product = id;
+    const mounts = product?.mounts || [];
+    select.replaceChildren(new Option('Крепление — не указывать', ''), ...mounts.map((m) => new Option(`Крепление: ${m}`, m)));
+    select.hidden = !mounts.length;
   }
 
   function rowState(row) {
     const input = $('.l-product', row);
     const product = byLabel.get(input.value) || null;
     input.setCustomValidity(product ? '' : 'Выберите товар из списка');
+    syncMount(row, product);
     const qty = Math.max(1, Math.round(number($('.l-qty', row).value)) || 1);
     const discount = Math.min(99, Math.max(0, number($('.l-disc', row).value)));
     return { row, product, qty, discount };
@@ -82,7 +95,7 @@
 
   function collect() {
     return [...linesBox.children].map(rowState).filter((s) => s.product).map((s) => ({
-      id: s.product.id, qty: s.qty, discount: s.discount,
+      id: s.product.id, qty: s.qty, discount: s.discount, mount: $('.l-mount', s.row).value,
     }));
   }
 

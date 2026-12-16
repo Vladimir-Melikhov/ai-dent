@@ -49,6 +49,18 @@ def item_groups(item):
     return groups
 
 
+def detail_blocks(items) -> list[dict]:
+    """«Главное о товаре» по позициям; одна модель с разным креплением — один блок, без крепления в названии."""
+    blocks = []
+    for item in items:
+        groups = item_groups(item)
+        mount = item.get("mount")
+        block = {"name": item["name"].removesuffix(f" (крепление: {mount})") if mount else item["name"], "groups": groups}
+        if groups and block not in blocks:
+            blocks.append(block)
+    return blocks
+
+
 def quote_document(quote) -> dict:
     """Содержимое PDF отдельно от отрисовки — его проверяют тесты."""
     notes = list(TERMS)
@@ -77,10 +89,7 @@ def quote_document(quote) -> dict:
         "client": quote.client_name or "",
         "lines": lines,
         # комплектация и характеристики из снапшота КП; пусто — блока нет
-        "details": [
-            {"name": item["name"], "groups": item_groups(item)}
-            for item in quote.items if item_groups(item)
-        ],
+        "details": detail_blocks(quote.items),
         "rows": [(l["name"], l["quantity"], l["price"], l["total"]) for l in lines],
         "total": rub(quote.total),
         "discount": None,

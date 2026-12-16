@@ -1433,3 +1433,31 @@ def test_pay_link_requires_login(sbp_order):
     Client(HTTP_HOST=PANEL).post(f"/orders/{sbp_order.pk}/pay-link/", {"payment_link": "https://evil.example/x"})
     sbp_order.refresh_from_db()
     assert sbp_order.payment_link == SBP_LINK
+
+
+def test_mount_goes_to_panel_quote_then_invoice(client, microscope, settings, tmp_path):
+    """Крепление из панели — в строке КП; счёт по этому КП берёт его же. Чужое значение — строка без крепления."""
+    import json
+
+    from apps.chat.models import Quote
+    from apps.chat.quote_pdf import quote_document
+    from apps.orders.models import Order
+
+    settings.MEDIA_ROOT = tmp_path
+    microscope.characteristics = {"Конструкция": ["Крепление: напольное или потолочное"]}
+    microscope.save()
+    rows = [{"id": microscope.pk, "qty": 1, "mount": m} for m in ("напольное", "потолочное", "на орбите")]
+    client.post("/docs/quote/", {"name": "ООО Стом", "phone": "+7 900 123 45 67", "valid_days": "10", "with_details": "1",
+                                 "items": json.dumps(rows)})
+    quote = Quote.objects.get()
+    doc = quote_document(quote)
+    assert [line["name"] for line in doc["lines"]] == [
+        "Микроскоп EXTARO (крепление: напольное)", "Микроскоп EXTARO (крепление: потолочное)", "Микроскоп EXTARO"]
+    assert [d["name"] for d in doc["details"]] == ["Микроскоп EXTARO"]  # описание модели — один раз
+    deal = Deal.objects.get(quote=quote)
+    page = client.get(f"/docs/?from_quote={deal.pk}")
+    form = json.loads(page.context["form"]["items"])
+    assert [row["mount"] for row in form] == ["напольное", "потолочное", ""]
+    client.post("/docs/invoice/", {"buyer_type": "individual", "name": "Иванов Иван", "phone": "+7 900 123 45 67",
+                                   "items": json.dumps(form), "deal_id": str(deal.pk)})
+    assert [i.product_name for i in Order.objects.get().items.order_by("pk")] == [line["name"] for line in doc["lines"]]

@@ -317,13 +317,14 @@ def test_kb_alltion_zumax_soft_migration_adds_amendment():
 
     rule = importlib.import_module("apps.chat.migrations.0013_kb_alltion_zumax_soft")
     path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
-    edited = kb_without(path, "0013_kb_alltion_zumax_soft") + "\n\nПравка из админки"
+    later = "0016_kb_beam_splitter_on_request"  # убрала делитель луча из той же поправки
+    edited = kb_without(path, later, "0013_kb_alltion_zumax_soft") + "\n\nПравка из админки"
     assert "акцент мягкий" not in edited and "Zumax при этом не принижать." in edited
     KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
 
     rule.add_rule(django_apps, None)
     active = KnowledgeBaseVersion.objects.get(is_active=True)
-    assert active.content == path.read_text(encoding="utf-8").strip() + "\n\nПравка из админки"
+    assert active.content == kb_without(path, later) + "\n\nПравка из админки"
     rule.add_rule(django_apps, None)
     assert KnowledgeBaseVersion.objects.count() == 2
 
@@ -363,6 +364,50 @@ def test_kb_beam_splitter_migration_adds_amendments():
     path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
     edited = kb_without(path, "0015_kb_beam_splitter") + "\n\nПравка из админки"
     assert "Можно ли снимать на телефон" not in edited
+    KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
+
+    rule.add_rule(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    assert active.content == path.read_text(encoding="utf-8").strip() + "\n\nПравка из админки"
+    rule.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+
+def test_kb_beam_splitter_on_request_migration():
+    """0016: про делитель луча — к месту, а не лишний раз; из сильных сторон Zumax он убран, остальное на месте."""
+    import importlib
+    from pathlib import Path
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    rule = importlib.import_module("apps.chat.migrations.0016_kb_beam_splitter_on_request")
+    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    edited = kb_without(path, "0016_kb_beam_splitter_on_request") + "\n\nПравка из админки"
+    assert "лишний раз про делитель луча не упоминать" not in edited and "пятна, делитель луча, стул" in edited
+    KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
+
+    rule.add_rule(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    assert active.content == path.read_text(encoding="utf-8").strip() + "\n\nПравка из админки"
+    rule.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+
+def test_kb_mount_in_documents_migration():
+    """0017: крепление микроскопа в КП, заказе и счёте — поправка к пункту 6 раздела 8.3, старый текст на месте."""
+    import importlib
+    from pathlib import Path
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    rule = importlib.import_module("apps.chat.migrations.0017_kb_mount_in_documents")
+    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    edited = kb_without(path, "0017_kb_mount_in_documents") + "\n\nПравка из админки"
+    assert "В КП попадает только базовая модель" in edited and "одно КП, две строки" not in edited
     KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
 
     rule.add_rule(django_apps, None)

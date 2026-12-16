@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from apps.catalog.currency import rate_on
 from apps.catalog.models import Product
+from apps.catalog.mounts import clean_mount, with_mount
 from apps.chat.models import Conversation, LLMUsage, Message, Quote
 from apps.leads.models import Lead
 from apps.orders.models import MAX_ITEM_QUANTITY, Order, OrderItem, OrderStatusHistory
@@ -685,7 +686,7 @@ def parse_lines(raw) -> list[dict]:
     """Позиции из формы: [{"id", "qty", "discount"}] → товар, количество, цена до и после скидки."""
     if not isinstance(raw, list) or not raw:
         raise DocumentError("Добавьте хотя бы один товар")
-    products = Product.objects.in_bulk([r.get("id") for r in raw if isinstance(r, dict) and str(r.get("id", "")).isdigit()])
+    products = Product.objects.select_related("category").in_bulk([r.get("id") for r in raw if isinstance(r, dict) and str(r.get("id", "")).isdigit()])
     lines = []
     for row in raw:
         product = products.get(int(row["id"])) if isinstance(row, dict) and str(row.get("id", "")).isdigit() else None
@@ -706,6 +707,7 @@ def parse_lines(raw) -> list[dict]:
         unit = (listed * (100 - discount) / 100).quantize(CENT)
         lines.append({
             "product": product, "quantity": quantity, "list": listed, "unit": unit,
+            "mount": clean_mount(product, row.get("mount")),
             "discount": discount if unit < listed else ZERO,
         })
     return lines
@@ -760,7 +762,8 @@ def quote_items(lines, with_details=True) -> list[dict]:
     for line in lines:
         product = line["product"]
         items.append({
-            "product_id": product.id, "name": product.name, "quantity": line["quantity"],
+            "product_id": product.id, "name": with_mount(product.name, line["mount"]), "quantity": line["quantity"],
+            **({"mount": line["mount"]} if line["mount"] else {}),
             "unit_price_rub": str(line["unit"]), "line_total_rub": str(line["unit"] * line["quantity"]),
             "list_price_rub": str(line["list"]) if line["discount"] else None,
             "discount_pct": str(line["discount"]) if line["discount"] else None,
@@ -892,7 +895,7 @@ def quote_form(quote) -> dict:
     """Форма КП, заполненная по готовому КП — для правки."""
     name, phone = quote_contact(quote)
     items = [
-        {"id": i["product_id"], "qty": i["quantity"], "discount": i.get("discount_pct") or ""}
+        {"id": i["product_id"], "qty": i["quantity"], "discount": i.get("discount_pct") or "", "mount": i.get("mount") or ""}
         for i in quote.items if i.get("product_id")
     ]
     days = max((quote.valid_until - timezone.localdate()).days, 1)
@@ -942,8 +945,9 @@ def create_invoice(user, *, buyer_type, name, inn, contact_name, phone, email, d
             foreign = product.currency != Product.Currency.RUB
             total += line["unit"] * line["quantity"]
             OrderItem.objects.create(
-                order=order, product=product, product_name=product.name, unit_price=line["unit"],
-                quantity=line["quantity"], line_total=line["unit"] * line["quantity"], selected_options=[],
+                order=order, product=product, product_name=with_mount(product.name, line["mount"]),
+                unit_price=line["unit"], quantity=line["quantity"], line_total=line["unit"] * line["quantity"],
+                selected_options=[{"name": "Крепление", "value": line["mount"], "price_delta": "0"}] if line["mount"] else [],
                 list_unit_price=line["list"] if line["discount"] else None,
                 source_price=product.price, source_currency=product.currency,
                 exchange_rate=rate_on(product.currency, today) if foreign else None,
@@ -973,7 +977,7 @@ def create_invoice(user, *, buyer_type, name, inn, contact_name, phone, email, d
 def invoice_form_from_quote(deal) -> dict:
     """Форма счёта, заполненная по КП: те же товары, количество и скидки, клиент из карточки."""
     items = [
-        {"id": i["product_id"], "qty": i["quantity"], "discount": i.get("discount_pct") or ""}
+        {"id": i["product_id"], "qty": i["quantity"], "discount": i.get("discount_pct") or "", "mount": i.get("mount") or ""}
         for i in deal.quote.items if i.get("product_id")
     ]
     return {"items": json.dumps(items), "deal_id": str(deal.pk), "name": deal.client, "phone": deal.contact}

@@ -36,6 +36,7 @@ from .access import (
 )
 from .forms import CategoryForm, CostForm, DealForm, EntryForm, ServerForm
 from apps.catalog.models import Product
+from apps.catalog.mounts import mount_choices
 from .models import Category, Deal, Entry, Server
 
 ZERO = services.ZERO
@@ -755,8 +756,8 @@ def documents(request):
     quotes, invoices = services.recent_documents()
     products = [
         {"id": p.pk, "name": p.name, "sku": p.sku or "", "price": float(p.price_rub),
-         "details": details_count(p)}
-        for p in Product.objects.filter(is_active=True, price_rub__isnull=False)
+         "details": details_count(p), "mounts": mount_choices(p)}
+        for p in Product.objects.filter(is_active=True, price_rub__isnull=False).select_related("category")
         .prefetch_related("content_blocks").order_by("name")[:3000]
     ]
     form = request.session.pop("doc_form", {})

@@ -13,6 +13,7 @@ from django.views.decorators.http import require_POST
 from apps.accounts.otp import redis_client
 from apps.accounts.utils import get_client_ip, get_owner_filter, normalize_phone, parse_json_body
 from apps.catalog.models import Product
+from apps.catalog.mounts import mount_choices
 from .models import MAX_ITEM_QUANTITY, CartItem, Order, OrderStatusHistory
 from .services import (
     CartChanged, CartInvalid, cart_item_allowed, cart_lines, cart_total, cart_version, create_order_from_cart,
@@ -120,6 +121,7 @@ def cart_list(request):
             "image": img.image.url if img else None,
             "slug": p.slug,
             "loupe": p.loupe_data(),
+            "mounts": mount_choices(p),  # крепление микроскопа для формы заказа; у остальных пусто
         })
     return JsonResponse({
         "items": result,
@@ -434,6 +436,7 @@ def chat_order(request):
     try:
         order = create_order_from_cart(
             owner, fields, Order.CreatedBy.AI, version, conversation=conversation, loupe=data.get("loupe") or {},
+            mounts=data.get("mounts") if isinstance(data.get("mounts"), dict) else None,
             actor=OrderStatusHistory.Actor.AI, actor_user=request.user if request.user.is_authenticated else None,
         )
     except CartChanged:

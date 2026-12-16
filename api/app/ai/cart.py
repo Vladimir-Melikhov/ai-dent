@@ -16,6 +16,7 @@ from sqlalchemy.orm import selectinload
 
 from ..chat.owner import Owner
 from ..db.models import CartItem, CurrencyRate, Product, ProductOption, Quote
+from .mounts import clean_mount, with_mount
 
 MOSCOW = ZoneInfo("Europe/Moscow")
 KOPECK = Decimal("0.01")
@@ -97,7 +98,8 @@ async def cart_summary(session: AsyncSession, owner: Owner) -> dict:
 
 async def allowed_product(session: AsyncSession, product_id: int) -> tuple[Product | None, str | None]:
     """То же правило допуска, что в Django: активен и есть цена в рублях; остаток не важен."""
-    product = await session.get(Product, product_id, options=[selectinload(Product.content_blocks)])
+    product = await session.get(Product, product_id, options=[selectinload(Product.content_blocks),
+                                                               selectinload(Product.category)])
     if product is None or not product.is_active:
         return None, "товара нет в каталоге"
     if product.price_rub is None:
@@ -171,16 +173,20 @@ def product_details(product: Product) -> dict:
     return {"groups": groups} if groups else {}
 
 
-async def quote_lines(session: AsyncSession, positions: list[tuple[int, int]]) -> list[dict]:
-    """Снапшот позиций КП в рублях; у валютных — исходная цена и курс на дату КП."""
+async def quote_lines(session: AsyncSession, positions: list[tuple[int, int, str]]) -> list[dict]:
+    """Снапшот позиций КП в рублях; у валютных — исходная цена и курс на дату КП.
+
+    Позиция — товар, количество и крепление микроскопа; крепления у модели нет — строка выходит без него."""
     lines = []
-    for product_id, quantity in positions:
+    for product_id, quantity, mount in positions:
         product, reason = await allowed_product(session, product_id)
         if reason:
             raise ValueError(f"товар {product_id}: {reason}")
         unit = product.price_rub
+        mount = clean_mount(product, mount)
         lines.append({
-            "product_id": product.id, "name": product.name, "quantity": quantity,
+            "product_id": product.id, "name": with_mount(product.name, mount), "quantity": quantity,
+            **({"mount": mount} if mount else {}),
             "unit_price_rub": str(unit), "line_total_rub": str(unit * quantity),
             "source_price": str(product.price), "source_currency": product.currency,
             "exchange_rate": str(await rate_on(session, product.currency)) if product.currency != "RUB" else None,
@@ -189,7 +195,7 @@ async def quote_lines(session: AsyncSession, positions: list[tuple[int, int]]) -
     return lines
 
 
-async def create_quote(session: AsyncSession, owner: Owner, positions: list[tuple[int, int]]) -> Quote:
+async def create_quote(session: AsyncSession, owner: Owner, positions: list[tuple[int, int, str]]) -> Quote:
     lines = await quote_lines(session, positions)
     quote_id = uuid.uuid4()
     quote = Quote(

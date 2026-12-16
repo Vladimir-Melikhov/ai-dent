@@ -194,6 +194,7 @@ if (root) {
       <p class="chat-order__note" hidden>${CURRENCY_NOTE}</p>
       <div class="chat-order__step" hidden></div>
       <div class="chat-order__rest">
+      <div class="chat-order__mounts" hidden></div>
       <div class="chat-order__types" role="radiogroup" aria-label="Покупатель">
         <label><input type="radio" name="buyer_type" value="legal" checked> Юрлицо</label>
         <label><input type="radio" name="buyer_type" value="ip"> ИП</label>
@@ -337,6 +338,37 @@ if (root) {
       sync();
     }
 
+    // Крепление микроскопа: id товара → [крепление каждой штуки]; пусто — уточнит менеджер
+    const mountChoice = {};
+    const MOUNT_SELECTS = 10; // больше штук — одно крепление на все
+    const mountBox = form.querySelector(".chat-order__mounts");
+    mountBox.addEventListener("change", e => {
+      const select = e.target.closest("select");
+      if (!select) return;
+      const list = mountChoice[select.dataset.pid];
+      if (select.dataset.n === "all") list.fill(select.value); else list[+select.dataset.n] = select.value;
+    });
+
+    function renderMounts(items) {
+      const scopes = items.filter(i => (i.mounts || []).length);
+      mountBox.hidden = !scopes.length;
+      Object.keys(mountChoice).forEach(pid => { if (!scopes.some(i => String(i.product_id) === pid)) delete mountChoice[pid]; });
+      mountBox.innerHTML = scopes.map(i => {
+        const old = mountChoice[i.product_id] || [];
+        const list = mountChoice[i.product_id] = Array.from({ length: i.quantity }, (_, n) => i.mounts.includes(old[n]) ? old[n] : "");
+        const one = i.quantity === 1 || i.quantity > MOUNT_SELECTS;
+        return (one ? ["all"] : list.map((_, n) => n)).map(n => {
+          const label = `${i.name} — крепление${n === "all" ? "" : `, ${n + 1}-й`}`;
+          const chosen = list[n === "all" ? 0 : n];
+          return `<label class="chat-order__mount"><span>${escapeHTML(label)}</span>
+            <select class="chat-form__input" data-pid="${i.product_id}" data-n="${n}">
+              <option value="">Уточнит менеджер</option>${i.mounts.map(m =>
+                `<option value="${escapeHTML(m)}"${m === chosen ? " selected" : ""}>${escapeHTML(m[0].toUpperCase() + m.slice(1))}</option>`).join("")}
+            </select></label>`;
+        }).join("");
+      }).join("");
+    }
+
     function buyerType() { return form.querySelector("[name=buyer_type]:checked").value; }
 
     function showBuyerFields() {
@@ -354,6 +386,7 @@ if (root) {
         const data = await fetch("/cart/").then(r => r.json());
         version = data.version;
         renderStep(data.items);
+        renderMounts(data.items);
         if (!data.items.length) {
           box.textContent = "Корзина пуста — добавьте товары, и консультант откроет форму снова.";
           submit.disabled = true;
@@ -395,7 +428,7 @@ if (root) {
       if (!f.consent.checked || !f.terms.checked) { error.textContent = "Подтвердите согласие и условия соглашения"; return; }
       error.textContent = "";
       submit.disabled = true;
-      const body = { buyer_type: type, contact_phone: "+7" + digits, consent: true, cart_version: version, loupe: {},
+      const body = { buyer_type: type, contact_phone: "+7" + digits, consent: true, cart_version: version, loupe: {}, mounts: mountChoice,
         payment_method: form.querySelector("[name=payment_method]:checked").value };
       Object.entries(loupes).forEach(([pid, c]) => {
         body.loupe[pid] = c.later ? { later: true } : { zoom: c.zoom, distance: c.distance, frame: c.frame, ipd: (c.ipd || "").trim(), ipd_skip: !!c.ipdSkip, distance_skip: !!c.distSkip };

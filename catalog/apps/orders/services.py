@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from apps.catalog.currency import rate_on, to_rub
 from apps.catalog.models import Product, ProductOption
+from apps.catalog.mounts import mount_choices, with_mount
 from .models import MAX_ITEM_QUANTITY, CartItem, Invoice, Order, OrderChange, OrderItem, OrderStatusHistory
 
 logger = logging.getLogger(__name__)
@@ -79,7 +80,7 @@ def cart_lines(owner) -> list[CartLine]:
         return []
     items = (
         CartItem.objects.filter(**owner)
-        .select_related("product", "product__brand")
+        .select_related("product", "product__brand", "product__category")
         .order_by("-created_at", "-id")
     )
     lines = []
@@ -156,8 +157,21 @@ def loupe_selection(product, config) -> dict | None:
                                  for o in options), "options": options}
 
 
+def mount_rows(product, quantity: int, picked) -> list[tuple[str, int]]:
+    """Крепление микроскопов из формы: [крепление каждой штуки] → строки заказа «крепление, количество».
+
+    Не выбрано, чужое или не микроскоп — строка без крепления: его уточнит менеджер, заказ не останавливаем."""
+    choices = mount_choices(product)
+    picked = picked[:quantity] if choices and isinstance(picked, list) else []
+    rows: dict[str, int] = {}
+    for mount in picked + [""] * (quantity - len(picked)):
+        mount = mount if isinstance(mount, str) and mount in choices else ""
+        rows[mount] = rows.get(mount, 0) + 1
+    return list(rows.items())
+
+
 @transaction.atomic
-def create_order_from_cart(owner, data: dict, created_by: str, version: str, *, conversation=None, loupe=None,
+def create_order_from_cart(owner, data: dict, created_by: str, version: str, *, conversation=None, loupe=None, mounts=None,
                            actor=OrderStatusHistory.Actor.CUSTOMER, actor_user=None) -> Order:
     """Общая для /checkout/ и чата. Счёт здесь не создаётся."""
     lines = cart_lines(owner)
@@ -190,16 +204,20 @@ def create_order_from_cart(owner, data: dict, created_by: str, version: str, *, 
         foreign = product.currency != Product.Currency.RUB
         total += line.line_total
         chosen = loupe_lines.get(line.item.id)
-        OrderItem.objects.create(
-            order=order, product=product, product_name=f"{product.name} ({chosen['summary']})" if chosen else product.name,
-            unit_price=line.unit_price, quantity=line.item.quantity, line_total=line.line_total,
-            selected_options=[
-                {"id": o.id, "name": o.name, "value": o.value, "price_delta": str(o.price_delta)} for o in line.options
-            ] + (chosen["options"] if chosen else []),
-            source_price=product.price, source_currency=product.currency,
-            exchange_rate=rate_on(product.currency, today) if foreign else None,
-            under_order=product.stock_qty <= 0,
-        )
+        # Одинаковые микроскопы с разным креплением — отдельные строки заказа и счёта, цена та же
+        for mount, quantity in mount_rows(product, line.item.quantity, (mounts or {}).get(str(product.id))):
+            name = f"{product.name} ({chosen['summary']})" if chosen else with_mount(product.name, mount)
+            OrderItem.objects.create(
+                order=order, product=product, product_name=name,
+                unit_price=line.unit_price, quantity=quantity, line_total=line.unit_price * quantity,
+                selected_options=[
+                    {"id": o.id, "name": o.name, "value": o.value, "price_delta": str(o.price_delta)} for o in line.options
+                ] + (chosen["options"] if chosen else [])
+                + ([{"name": "Крепление", "value": mount, "price_delta": "0"}] if mount else []),
+                source_price=product.price, source_currency=product.currency,
+                exchange_rate=rate_on(product.currency, today) if foreign else None,
+                under_order=product.stock_qty <= 0,
+            )
     order.total_amount = total
     order.total_at_creation = total
     order.save()

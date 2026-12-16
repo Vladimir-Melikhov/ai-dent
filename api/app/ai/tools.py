@@ -19,9 +19,9 @@ from sqlalchemy.orm import selectinload
 
 from ..chat.owner import Owner
 from ..db.categories import with_subcategories
-from ..db.models import Brand, Category, Conversation, Product, Quote
+from ..db.models import Brand, Category, Conversation, Message, Product, Quote
 from ..schemas.catalog import ProductListItemOut
-from . import cart
+from . import cart, mounts
 from .masking import mask_pii
 
 MAX_CHARACTERISTICS = 6
@@ -97,6 +97,8 @@ def brief(product: Product) -> dict:
         data["price_note"] = "цена по запросу: курса валюты нет"
     if loupe_view(product):
         data["loupe_options"] = "есть: блок выбора show_loupe — только когда клиент просит оформить или купить"
+    if choices := mounts.mount_choices(product):
+        data["mounts"] = choices
     return data
 
 
@@ -686,6 +688,7 @@ class CartSetArgs(Args):
 class QuoteItem(Args):
     product_id: int
     quantity: int = Field(ge=1, le=999)
+    mount: str | None = Field(default=None, max_length=100)
 
 
 class QuoteArgs(Args):
@@ -712,25 +715,47 @@ async def run_cart_set(ctx: ToolContext, args: CartSetArgs) -> ToolOutput:
     return ToolOutput(await cart.cart_summary(ctx.session, ctx.owner), cart_changed=True)
 
 
+MOUNT_DROPPED = (". Крепление в КП не попало: клиент его не называл или у этой модели такого нет. Не говори, что оно "
+                 "указано: его уточнит менеджер")
+
+# Словами клиента: крепление попадает в КП, только если клиент сам его назвал, — сам консультант его не впишет
+_FLOOR_WORDS = r"напол|на пол|колес|перекат|передвиж|мобильн|штатив|стационар"
+MOUNT_WORDS = {
+    mounts.WHEELS: _FLOOR_WORDS, mounts.FIXED: _FLOOR_WORDS, mounts.FLOOR: _FLOOR_WORDS, mounts.CEILING: r"потол",
+    mounts.WALL: r"настен|на стен|к стен", mounts.TABLE: r"настол|на стол", mounts.UNIT: r"(на|к)\s+(\w+\s+)?установк",
+}
+
+
+async def client_words(ctx: ToolContext) -> str:
+    """Всё, что клиент написал в этом диалоге сам (и кнопками)."""
+    rows = await ctx.session.scalars(select(Message.content).where(
+        Message.conversation_id == ctx.owner.conversation_id, Message.role == Message.USER))
+    return "\n".join(rows).lower().replace("ё", "е")
+
+
 async def run_create_quote(ctx: ToolContext, args: QuoteArgs) -> ToolOutput:
     if args.source == "items":
         if not args.items:
             raise ToolError("для source=items нужен список items")
-        positions = [(i.product_id, i.quantity) for i in args.items]
+        said = await client_words(ctx) if any(i.mount for i in args.items) else ""
+        positions = [(i.product_id, i.quantity,
+                      i.mount if i.mount in MOUNT_WORDS and re.search(MOUNT_WORDS[i.mount], said) else "")
+                     for i in args.items]
     else:
         summary = await cart.cart_summary(ctx.session, ctx.owner)
-        positions = [(i["product_id"], i["quantity"]) for i in summary["items"]]
+        positions = [(i["product_id"], i["quantity"], "") for i in summary["items"]]
         if not positions:
             raise ToolError("корзина пуста — сначала добавь товары или передай список items")
     try:
         quote = await cart.create_quote(ctx.session, ctx.owner, positions)
     except ValueError as error:
         raise ToolError(str(error)) from None
+    dropped = args.source == "items" and any(i.mount and not line.get("mount") for i, line in zip(args.items, quote.items))
     return ToolOutput(
         {"number": quote.number, "total_rub": cart.money(quote.total), "valid_until": quote.valid_until.isoformat(),
          "items": [{"name": i["name"], "quantity": i["quantity"], "unit_price_rub": float(i["unit_price_rub"])}
                    for i in quote.items],
-         "note": "КП показано клиенту карточкой со ссылкой на PDF; это не счёт"},
+         "note": "КП показано клиенту карточкой со ссылкой на PDF; это не счёт" + (MOUNT_DROPPED if dropped else "")},
         widget={"widget": "quote", "quote_id": str(quote.id)},
     )
 
@@ -846,13 +871,16 @@ TOOLS: list[Tool] = [
         name="create_quote",
         description=(
             "Сформировать коммерческое предложение (PDF) по текущей корзине (source=cart) или по списку позиций "
-            "(source=items, до 20 позиций). Цены — из каталога. Это не счёт: без реквизитов и данных клиента."
+            "(source=items, до 20 позиций). Цены — из каталога. Это не счёт: без реквизитов и данных клиента. "
+            "mount — крепление, только у микроскопа и только если клиент сам его назвал; разное крепление у одной модели — "
+            "отдельные позиции items."
         ),
         args=QuoteArgs,
         schema=obj({
             "source": {"type": "string", "enum": ["cart", "items"]},
             "items": {"type": "array", "items": obj(
-                {"product_id": {"type": "integer"}, "quantity": {"type": "integer"}}, ["product_id", "quantity"])},
+                {"product_id": {"type": "integer"}, "quantity": {"type": "integer"},
+                 "mount": {"type": "string", "enum": mounts.MOUNTS}}, ["product_id", "quantity"])},
         }, ["source"]),
         run=run_create_quote, status="quote", mutating=True,
     ),
@@ -862,8 +890,8 @@ TOOLS: list[Tool] = [
             "Показать в чате форму оформления заказа по текущей корзине: клиент сам вводит данные покупателя "
             "и доставки. Только при непустой корзине. Результат придёт системным сообщением. "
             "note — для микроскопа или стоматологической установки: комплектация, которую собрали с клиентом "
-            "(модель, крепление или подача, цвет обивки, опции с ценами из базы знаний), до 1000 символов, без личных "
-            "данных; подставится в комментарий к заказу."
+            "(модель, у установки — подача и цвет обивки, опции с ценами из базы знаний), до 1000 символов, без личных "
+            "данных; подставится в комментарий к заказу. Крепление микроскопа не пиши: клиент выбирает его в форме."
         ),
         args=OrderFormArgs, schema=obj({"note": {"type": "string"}}), run=run_open_order_form, status="preparing",
     ),
