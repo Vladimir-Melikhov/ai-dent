@@ -124,6 +124,13 @@ class Product(models.Model):
     characteristics = models.JSONField(default=dict, blank=True, verbose_name="Характеристики")
     # Бинокулярные лупы: в чате вместо карточки — выбор увеличения и рабочего расстояния, поле обзора рядом
     is_loupe = models.BooleanField(default=False, db_default=False, verbose_name="Бинокулярная лупа")
+    # Установки GREEN DENT: на карточке клиент выбирает подачу и обивку, доплата — в «Вариантах установки»
+    unit_variants = models.BooleanField(
+        default=False, db_default=False, verbose_name="Установка GREEN DENT: выбор подачи и обивки",
+        help_text="Только для установок GREEN DENT. Варианты — в таблице «Варианты установки» ниже: «Что выбирают» — "
+                  "«Подача» или «Обивка», первый вариант в каждой группе — базовый, с доплатой 0. "
+                  "Без галочки варианты не показываются.",
+    )
 
     class LoupeKind(models.TextChoices):
         UNIVERSAL = "universal", "Универсальные"
@@ -155,7 +162,11 @@ class Product(models.Model):
         max_length=24, blank=True, default="", db_default="", verbose_name="Метка",
         help_text="Например: Хит, Лучший выбор. Показывается в сравнении товаров в чате.",
     )
-    priority = models.IntegerField(default=0, db_index=True, verbose_name="Приоритет")
+    # Значок «Топ продаж» на карточке каталога — только по этой галочке, от приоритета не зависит
+    is_top = models.BooleanField(default=False, db_default=False, verbose_name="Топ продаж",
+                                 help_text="Значок «Топ продаж» на карточке товара в каталоге и в чате.")
+    priority = models.IntegerField(default=0, db_index=True, verbose_name="Приоритет",
+                                   help_text="Порядок внутри раздела: больше — выше.")
     is_active = models.BooleanField(default=True, verbose_name="Активен")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Создан")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Обновлён")
@@ -198,10 +209,6 @@ class Product(models.Model):
         self.price_rub = price_rub(self)
         super().save(*args, **kwargs)
 
-    @property
-    def in_stock(self) -> bool:
-        return self.stock_qty > 0
-
 
 class ProductImage(models.Model):
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="images", verbose_name="Товар")
@@ -230,14 +237,17 @@ class ProductImage(models.Model):
 
 
 class ProductOption(models.Model):
+    """Вариант установки GREEN DENT (см. variants.py): работает только при галочке unit_variants у товара."""
     product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name="options", verbose_name="Товар")
-    name = models.CharField(max_length=120, verbose_name="Название")
-    value = models.CharField(max_length=120, verbose_name="Значение")
+    name = models.CharField(max_length=120, verbose_name="Что выбирают", help_text="«Подача» или «Обивка»")
+    value = models.CharField(max_length=120, verbose_name="Вариант", help_text="Например, «верхняя подача»")
     price_delta = models.DecimalField(max_digits=12, decimal_places=2, default=0, verbose_name="Доплата")
+    sort_order = models.PositiveIntegerField(default=0, db_default=0, verbose_name="Порядок")
 
     class Meta:
-        verbose_name = "Опция товара"
-        verbose_name_plural = "Опции товаров"
+        ordering = ["sort_order", "id"]
+        verbose_name = "Вариант установки"
+        verbose_name_plural = "Варианты установки"
 
     def __str__(self):
         return f"{self.name}: {self.value}"

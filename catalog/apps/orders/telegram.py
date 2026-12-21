@@ -39,11 +39,9 @@ def send_order_telegram(order):
 
     # Без персональных данных: имя, телефон и почта покупателя — только в письме
     count = order.items.count()
-    under_order = order.items.filter(under_order=True).count()
     lines = [
         f"🛒 Новый заказ №{order.number}",
         f"Позиций: {count} · сумма {order.total_amount} {order.currency}",
-        *([f"Под заказ: {under_order} из {count}"] if under_order else []),
         f"Оплата: {order.get_payment_method_display() if order.payment_method else '—'}",
         "",
         "Состав и данные покупателя — в письме на почте.",

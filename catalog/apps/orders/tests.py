@@ -84,11 +84,11 @@ def test_no_rate_means_no_price_and_cannot_buy(client):
 
 
 def test_out_of_stock_can_be_added(client, usd_product):
-    """«Под заказ» можно везде: остаток не проверяется."""
+    """Остаток не проверяется и не показывается: наличия на сайте нет."""
     response = client.post("/cart/add/", data=json.dumps({"product_id": usd_product.pk}), content_type="application/json")
     assert response.status_code == 200
     item = cart_json(client)["items"][0]
-    assert item["under_order"] is True and item["currency"] == "USD" and item["price"] == 95500.0
+    assert "under_order" not in item and item["currency"] == "USD" and item["price"] == 95500.0
 
 
 def test_formula_with_options_in_cart_and_order(client, product, usd_product):
@@ -272,3 +272,72 @@ def test_email_tooth_image_exists():
     from .letters import TOOTH_PATH
 
     assert os.path.exists(os.path.join(settings.BASE_DIR, "static", TOOTH_PATH.removeprefix("/static/")))
+
+
+# --- установки GREEN DENT: выбор обивки с доплатой
+
+
+@pytest.fixture
+def unit():
+    product = Product.objects.create(
+        name="Стоматологическая установка GreenMED S300 с верхней подачей", brand=Brand.objects.create(name="GreenMED"),
+        category=Category.objects.create(name="Установки"), price=Decimal("384370"), unit_variants=True,
+    )
+    base = ProductOption.objects.create(product=product, name="Обивка", value="бесшовная обивка", price_delta=0,
+                                        sort_order=1)
+    soft = ProductOption.objects.create(product=product, name="Обивка", value="мягкая обивка",
+                                        price_delta=Decimal("38020"), sort_order=2)
+    return product, base, soft
+
+
+def add(client, product_id, **extra):
+    return client.post("/cart/add/", data=json.dumps({"product_id": product_id, **extra}),
+                       content_type="application/json")
+
+
+def test_unit_variant_lines_in_cart_and_order(client, unit, product):
+    """Кнопка из каталога — базовая обивка; выбранная на карточке — своя строка с доплатой; тот же выбор ещё раз —
+    плюс к количеству; чужие id — базовая. В заказе название с вариантом, цена с доплатой."""
+    unit_product, base, soft = unit
+    assert add(client, unit_product.pk).json()["quantity"] == 1
+    assert add(client, unit_product.pk, option_ids=[soft.pk]).json()["quantity"] == 1
+    assert add(client, unit_product.pk, option_ids=[soft.pk]).json()["quantity"] == 2
+    assert add(client, unit_product.pk, option_ids=[999999]).json()["quantity"] == 2  # базовая, уже была 1 → 2
+
+    items = {i["name"]: i for i in cart_json(client)["items"]}
+    base_line = items["Стоматологическая установка GreenMED S300 с верхней подачей (бесшовная обивка)"]
+    soft_line = items["Стоматологическая установка GreenMED S300 с верхней подачей (мягкая обивка)"]
+    assert (base_line["quantity"], base_line["price"], base_line["base"]) == (2, 384370.0, True)
+    assert (soft_line["quantity"], soft_line["price"], soft_line["base"]) == (2, 422390.0, False)
+    assert soft_line["option_ids"] == [soft.pk] and CartItem.objects.count() == 2
+
+    data = cart_json(client)
+    owner = {"session": CartItem.objects.first().session}
+    order = create_order_from_cart(owner, {"contact_phone": "+79990000001"}, Order.CreatedBy.CATALOG, data["version"])
+    lines = {i.product_name: i for i in order.items.all()}
+    soft_item = lines["Стоматологическая установка GreenMED S300 с верхней подачей (мягкая обивка)"]
+    assert soft_item.unit_price == Decimal("422390.00") and soft_item.quantity == 2
+    assert soft_item.selected_options == [
+        {"id": soft.pk, "name": "Обивка", "value": "мягкая обивка", "price_delta": "38020.00"}]
+    assert order.total_amount == Decimal("1613520.00")
+
+
+def test_option_ids_ignored_without_unit_checkbox(client, product, unit):
+    """Обычный товар: option_ids не действуют — одна строка, цена и название как раньше."""
+    _, _, soft = unit
+    add(client, product.pk, option_ids=[soft.pk])
+    add(client, product.pk)
+    item = CartItem.objects.get(product=product)
+    assert item.quantity == 2 and item.variant == "" and item.selected_options == {}
+    line = cart_json(client)["items"][0]
+    assert line["name"] == "Лупа" and line["price"] == 500.0 and line["base"] is True
+
+
+def test_same_product_variant_unique_in_db(unit):
+    """Одна строка на товар и вариант — правило в БД; разные варианты одного товара — разные строки."""
+    unit_product, base, soft = unit
+    session = AnonSession.objects.create()
+    CartItem.objects.create(session=session, product=unit_product, variant=str(base.pk))
+    CartItem.objects.create(session=session, product=unit_product, variant=str(soft.pk))
+    with pytest.raises(IntegrityError), transaction.atomic():
+        CartItem.objects.create(session=session, product=unit_product, variant=str(soft.pk))

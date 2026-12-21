@@ -5,7 +5,6 @@ from unfold.admin import ModelAdmin, TabularInline
 from django import forms
 from django.contrib import admin, messages
 from django.db import transaction
-from django.db.models import Exists, OuterRef
 from django.forms.models import BaseInlineFormSet
 from django.http import HttpResponseRedirect
 from django.urls import reverse
@@ -71,8 +70,8 @@ class OrderItemInline(TabularInline):
     formset = ItemFormSet
     extra = 0
     verbose_name_plural = "Позиции (до подтверждения можно менять количество и цену за единицу)"
-    fields = ["product_name", "under_order", "source", "quantity", "unit_price", "line_total", "price_overridden"]
-    readonly_fields = ["product_name", "under_order", "source", "line_total", "price_overridden"]
+    fields = ["product_name", "source", "quantity", "unit_price", "line_total", "price_overridden"]
+    readonly_fields = ["product_name", "source", "line_total", "price_overridden"]
 
     def get_queryset(self, request):
         # Строка доставки правится отдельным полем заказа
@@ -193,9 +192,9 @@ ALWAYS_READONLY = ["number", "status", "created_by", "conversation_link", "creat
 class OrderAdmin(ModelAdmin):
     form = OrderAdminForm
     change_form_template = "admin/orders/order/change_form.html"
-    list_display = ["number", "created_at", "status", "total_amount", "under_order", "created_by", "buyer_type",
+    list_display = ["number", "created_at", "status", "total_amount", "created_by", "buyer_type",
                     "contact_phone", "payment_status"]
-    list_filter = ["status", "items__under_order", "created_by", "buyer_type", "payment_status"]
+    list_filter = ["status", "created_by", "buyer_type", "payment_status"]
     search_fields = ["number", "contact_phone", "contact_name", "company_name", "buyer_name", "inn"]
     inlines = [OrderItemInline, OrderChangeInline, OrderStatusHistoryInline]
     actions = ["confirm_orders", "cancel_orders", "mark_paid", "resend_invoices"]
@@ -223,14 +222,6 @@ class OrderAdmin(ModelAdmin):
 
     def has_add_permission(self, request):
         return False  # заказы создаются оформлением на сайте или в чате
-
-    def get_queryset(self, request):
-        under = OrderItem.objects.filter(order=OuterRef("pk"), under_order=True)
-        return super().get_queryset(request).annotate(has_under_order=Exists(under))
-
-    @admin.display(description="Под заказ", boolean=True, ordering="has_under_order")
-    def under_order(self, order):
-        return order.has_under_order
 
     @admin.display(description="Диалог")
     def conversation_link(self, order):

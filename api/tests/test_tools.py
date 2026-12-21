@@ -26,13 +26,13 @@ def test_search_finds_word_forms_and_skips_inactive(catalog):
     assert set(names(found)) == {"Микроскоп EXTARO 300", "Микроскоп OPMI Pico", "Микроскоп импортный"}
 
 
-def test_search_filters_by_price_in_rubles_and_stock(catalog):
+def test_search_filters_by_price_in_rubles(catalog):
     tag = catalog["tag"]
     cheap = run_tool("search_products", {"query": tag, "price_max": 100000}).result
     assert set(names(cheap)) == {"Лупа Zumax SLF", "Микроскоп импортный"}
-    in_stock = run_tool("search_products", {"query": f"микроскоп {tag}", "in_stock_only": True,
-                                            "sort": "price_desc"}).result
-    assert names(in_stock) == ["Микроскоп EXTARO 300", "Микроскоп импортный"]
+    # Наличия нет: товар с нулевым остатком (OPMI Pico) находится наравне с остальными
+    by_price = run_tool("search_products", {"query": f"микроскоп {tag}", "sort": "price_desc"}).result
+    assert names(by_price) == ["Микроскоп EXTARO 300", "Микроскоп OPMI Pico", "Микроскоп импортный"]
 
 
 def test_search_by_brand_and_category_slug(catalog):
@@ -41,13 +41,13 @@ def test_search_by_brand_and_category_slug(catalog):
     assert len(result["products"]) == 3
 
 
-def test_search_result_has_rub_price_and_availability(catalog):
+def test_search_result_has_rub_price_without_availability(catalog):
     result = run_tool("search_products", {"query": f"импортный {catalog['tag']}"}).result
     product = result["products"][0]
     assert product["price_rub"] == 95000.0
     assert product["catalog_price"] == {"amount": 1000.0, "currency": "USD"}
     pico = run_tool("search_products", {"query": f"pico {catalog['tag']}"}).result["products"][0]
-    assert pico["availability"] == "под заказ"
+    assert "availability" not in pico
 
 
 def test_search_puts_name_matches_before_mentions_in_description(catalog):
@@ -487,7 +487,7 @@ def test_microscopes_compare_by_characteristics_without_guessing_units():
 
 
 def test_comparison_of_different_categories_and_three_products():
-    """Разные категории, три товара: без цены, под заказ, с меткой «Хит», без фото — всё доходит до таблицы."""
+    """Разные категории, три товара: без цены, с нулевым остатком, с меткой «Хит», без фото — всё доходит до таблицы."""
     from app.ai.tools import comparison_view
 
     view = comparison_view([
@@ -497,7 +497,7 @@ def test_comparison_of_different_categories_and_three_products():
     ])
     assert view["title"] == "Сравнение"
     assert [p["price_rub"] for p in view["products"]] == [1983000, None, 9300]
-    assert [p["availability"] for p in view["products"]] == ["в наличии", "в наличии", "под заказ"]
+    assert not any("availability" in p for p in view["products"])
     assert [p["badge"] for p in view["products"]] == ["Хит", "", ""] and [p["image"] for p in view["products"]] == [None] * 3
     assert {r["name"]: r["values"] for r in view["rows"]}["Увеличение"] == ["4–25×", "2.5×", "—"]
 

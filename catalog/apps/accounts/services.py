@@ -14,7 +14,7 @@ def merge_guest_data(request, user):
     with transaction.atomic():
         guest_cart = CartItem.objects.filter(session=session, user__isnull=True)
         for item in guest_cart:
-            existing = CartItem.objects.filter(user=user, product=item.product).first()
+            existing = CartItem.objects.filter(user=user, product=item.product, variant=item.variant).first()
             if existing:
                 existing.quantity = min(existing.quantity + item.quantity, MAX_ITEM_QUANTITY)
                 existing.save()

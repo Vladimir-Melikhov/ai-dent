@@ -38,7 +38,7 @@ def telegram_order(order, text: str) -> None:
 
 
 def item_lines(order) -> list[str]:
-    return [f"- {i.product_name} × {i.quantity} — {rub_text(i.line_total)}{' (под заказ)' if i.under_order else ''}"
+    return [f"- {i.product_name} × {i.quantity} — {rub_text(i.line_total)}"
             for i in invoice_items(order)]
 
 

@@ -844,4 +844,3 @@
 .checkout-summary__note { margin: 12px 0 0; color: #8a5a00; font-size: 12px; line-height: 1.45; }
 .checkout-summary__note[hidden] { display: none; }
 /* Товар без остатка: оформляется, срок поставки уточняет менеджер */
-.checkout-summary__order { margin-top: 2px; color: #697382; font-size: 11px; line-height: 1.35; }

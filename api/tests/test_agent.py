@@ -55,7 +55,7 @@ def search_then_show(catalog):
 
     return [
         Reply(blocks=[thinking(), text("Посмотрю каталог."),
-                      tool_use("search_products", {"query": f"микроскоп {catalog['tag']}", "in_stock_only": True})],
+                      tool_use("search_products", {"query": f"микроскоп {catalog['tag']}", "sort": "price_desc"})],
               stop_reason="tool_use"),
         show, answer,
     ]
@@ -75,7 +75,7 @@ def test_selection_dialog_with_cards(client, redis_sync, conversation, catalog, 
     assert "searching" in statuses and "preparing" in statuses
     cards = next(m for m in received if m["type"] == "ui")["ui"]
     assert cards["widget"] == "product_cards"
-    assert [p["id"] for p in cards["products"]] == [catalog["extaro"], catalog["usd"]]
+    assert [p["id"] for p in cards["products"]] == [catalog["extaro"], catalog["pico"]]
     final = received[-1]["message"]["text"]
     assert "2 924 329 ₽" in final
 
@@ -83,7 +83,7 @@ def test_selection_dialog_with_cards(client, redis_sync, conversation, catalog, 
     assert [r["role"] for r in rows] == ["user", "assistant", "tool", "assistant", "tool", "assistant"]
     # В ui хранятся только id, данные подставляются при выдаче
     assert json.loads(rows[4]["ui"]) == {"widgets": [{"widget": "product_cards",
-                                                      "product_ids": [catalog["extaro"], catalog["usd"]]}]}
+                                                      "product_ids": [catalog["extaro"], catalog["pico"]]}]}
     assert all(r["request_id"].startswith("req_fake") for r in rows if r["role"] == "assistant")
     assert_append_only(fake_model.requests)
 

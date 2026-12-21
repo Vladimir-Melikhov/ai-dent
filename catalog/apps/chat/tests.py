@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import psycopg2
 import pytest
@@ -198,6 +199,10 @@ def test_kb_v2_migration_replaces_active_version_with_file():
     assert KnowledgeBaseVersion.objects.count() == 2
 
 
+# Файл базы до версии 3.0 (миграция 0020 ставит новую базу целиком): по нему проверяются точечные правки 0010–0019
+KB_BEFORE_V3 = Path(__file__).resolve().parent / "test_data" / "kb_before_0020.md"
+
+
 def kb_without(path, *names):
     """Текст файла базы без правок перечисленных миграций (от новой к старой): какой база была до них."""
     import importlib
@@ -222,7 +227,7 @@ def test_kb_essential_mora_migration_patches_active_version():
 
     mora = importlib.import_module("apps.chat.migrations.0010_kb_essential_mora")
     # база, какой она была после 0010: правки следующей миграции (0011) откатываются
-    current = kb_without(Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md", "0011_kb_zeiss_modes")
+    current = kb_without(KB_BEFORE_V3, "0011_kb_zeiss_modes")
     before = current
     for old, new in mora.PAIRS:
         assert current.count(new) == 1  # файл и миграция говорят одно и то же
@@ -259,7 +264,7 @@ def test_kb_zeiss_modes_migration_patches_active_version():
     from .models import KnowledgeBaseVersion
 
     modes = importlib.import_module("apps.chat.migrations.0011_kb_zeiss_modes")
-    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    path = KB_BEFORE_V3
     current = path.read_text(encoding="utf-8").strip()
     edited = kb_without(path, "0011_kb_zeiss_modes") + "\n\nПравка из админки"
     assert "набор для режимов визуализации" in edited.lower()
@@ -293,7 +298,7 @@ def test_kb_zeiss_comparison_migration_adds_rule():
     from .models import KnowledgeBaseVersion
 
     rule = importlib.import_module("apps.chat.migrations.0012_kb_zeiss_comparison")
-    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    path = KB_BEFORE_V3
     edited = kb_without(path, "0012_kb_zeiss_comparison") + "\n\nПравка из админки"
     assert "Сравнение Zeiss" not in edited
     KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
@@ -316,7 +321,7 @@ def test_kb_alltion_zumax_soft_migration_adds_amendment():
     from .models import KnowledgeBaseVersion
 
     rule = importlib.import_module("apps.chat.migrations.0013_kb_alltion_zumax_soft")
-    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    path = KB_BEFORE_V3
     later = "0016_kb_beam_splitter_on_request"  # убрала делитель луча из той же поправки
     edited = kb_without(path, later, "0013_kb_alltion_zumax_soft") + "\n\nПравка из админки"
     assert "акцент мягкий" not in edited and "Zumax при этом не принижать." in edited
@@ -339,7 +344,7 @@ def test_kb_mora_fora_viewpivot_migration_adds_amendments():
     from .models import KnowledgeBaseVersion
 
     rule = importlib.import_module("apps.chat.migrations.0014_kb_mora_fora_viewpivot")
-    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    path = KB_BEFORE_V3
     edited = kb_without(path, "0014_kb_mora_fora_viewpivot") + "\n\nПравка из админки"
     assert "Мора, FORA и ViewPivot — по сути одно и то же" not in edited
     KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
@@ -361,7 +366,7 @@ def test_kb_beam_splitter_migration_adds_amendments():
     from .models import KnowledgeBaseVersion
 
     rule = importlib.import_module("apps.chat.migrations.0015_kb_beam_splitter")
-    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    path = KB_BEFORE_V3
     edited = kb_without(path, "0015_kb_beam_splitter") + "\n\nПравка из админки"
     assert "Можно ли снимать на телефон" not in edited
     KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
@@ -383,7 +388,7 @@ def test_kb_beam_splitter_on_request_migration():
     from .models import KnowledgeBaseVersion
 
     rule = importlib.import_module("apps.chat.migrations.0016_kb_beam_splitter_on_request")
-    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    path = KB_BEFORE_V3
     edited = kb_without(path, "0016_kb_beam_splitter_on_request") + "\n\nПравка из админки"
     assert "лишний раз про делитель луча не упоминать" not in edited and "пятна, делитель луча, стул" in edited
     KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
@@ -405,7 +410,7 @@ def test_kb_mount_in_documents_migration():
     from .models import KnowledgeBaseVersion
 
     rule = importlib.import_module("apps.chat.migrations.0017_kb_mount_in_documents")
-    path = Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md"
+    path = KB_BEFORE_V3
     edited = kb_without(path, "0017_kb_mount_in_documents") + "\n\nПравка из админки"
     assert "В КП попадает только базовая модель" in edited and "одно КП, две строки" not in edited
     KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
@@ -415,6 +420,170 @@ def test_kb_mount_in_documents_migration():
     assert active.content == path.read_text(encoding="utf-8").strip() + "\n\nПравка из админки"
     rule.add_rule(django_apps, None)
     assert KnowledgeBaseVersion.objects.count() == 2
+
+
+def test_kb_greenmed_migration_adds_brand_units_and_zeiss_payment():
+    """0018: GreenMED — бренд, рейтинг (негласно после Zumax), ответы, линейка, отличия, факты, опции, гарантия, установки;
+    оплата Zeiss — обычная (поправка владельца). Только дополнения: прежний текст на месте; второй прогон ничего не
+    меняет; в переписанной базе без мест для вставки — ничего не вставляется."""
+    import importlib
+    from pathlib import Path
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    rule = importlib.import_module("apps.chat.migrations.0018_kb_greenmed")
+    path = KB_BEFORE_V3
+    current = path.read_text(encoding="utf-8").strip()
+    edited = kb_without(path, "0018_kb_greenmed") + "\n\nПравка из админки"
+    assert "GreenMED" not in edited
+    for place, _text, _before in rule.PLACES:  # прежний текст остаётся слово в слово
+        assert edited.count(place) == 1 and current.count(place) == 1
+    KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
+
+    rule.add_rule(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    assert active.content == current + "\n\nПравка из админки" and active.char_count == len(active.content)
+    for fact in ("4. GreenMED", "### 14.4. GreenMED", "### 16.4. GreenMED", "«А что у GreenMED?»", "42 месяца",
+                 "S300 COLORFUL — отдельная модель", "оплата Carl Zeiss — обычная", "правило про 98 ₽ за евро — только для Intego",
+                 "доставку и монтаж пока уточняет менеджер"):
+        assert fact in active.content, fact
+    # GreenMED в рейтинге — после Zumax, клиенту не озвучивать
+    assert active.content.index("4. GreenMED") > active.content.index("3. Zumax.")
+    rule.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+    KnowledgeBaseVersion.objects.update(is_active=False)
+    KnowledgeBaseVersion.objects.create(content="Переписанная база", source="admin", is_active=True, char_count=17)
+    rule.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.get(is_active=True).content == "Переписанная база"
+
+
+def test_kb_nsk_migration_adds_handpieces_section():
+    """0019: раздел 27 «Наконечники NSK» в конце базы, строка в содержании, ссылка в разделе 1 и поправка к «раздел скоро
+    начнёт работу». Только дополнения: прежний текст на месте; второй прогон ничего не меняет."""
+    import importlib
+    from pathlib import Path
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    rule = importlib.import_module("apps.chat.migrations.0019_kb_nsk")
+    path = KB_BEFORE_V3
+    current = path.read_text(encoding="utf-8").strip()
+    edited = kb_without(path, "0019_kb_nsk") + "\n\nПравка из админки"
+    assert "## 27." not in edited and "раздел скоро начнёт работу" in edited
+    KnowledgeBaseVersion.objects.create(content=edited, source="import", is_active=True, char_count=len(edited))
+
+    rule.add_rule(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True).content
+    assert active == current + "\n\nПравка из админки"
+    assert "26. Стоматологические установки\n27. Наконечники NSK\n" in active
+    assert active.index("## 27. Наконечники NSK") > active.index("## 26. Стоматологические установки")
+    assert "раздел скоро начнёт работу" in active and "раздел наконечников NSK работает" in active
+    for fact in ("### 27.5. Подбор по задачам", "KL — KaVo; SL — Sirona; M4", "Наконечники у нас только NSK"):
+        assert fact in active, fact
+    assert all("nsella" not in text.lower() for _place, text, _how in rule.PLACES)  # поставщика не называем
+    rule.add_rule(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+
+def test_kb_v3_migration_replaces_active_version_with_file():
+    """0020 ставит базу 3.0 из файла целиком новой версией, прежняя остаётся в истории; второй прогон — ничего."""
+    import importlib
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    v3 = importlib.import_module("apps.chat.migrations.0020_kb_v3")
+    current = (Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md").read_text(encoding="utf-8").strip()
+    before = KB_BEFORE_V3.read_text(encoding="utf-8").strip() + "\n\nПравка из админки"
+    old = KnowledgeBaseVersion.objects.create(content=before, source="admin", is_active=True, char_count=len(before))
+
+    v3.load_v3(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    old.refresh_from_db()
+    assert active.content == current and active.char_count == len(current) and active.source == "import"
+    assert not old.is_active and old.content == before
+    v3.load_v3(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+
+def test_kb_v3_one_version_of_each_rule():
+    """База 3.0: правила одной версией, без поправок поверх старых; решения владельца от 20.12.2026 на месте."""
+    text = (Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md").read_text(encoding="utf-8")
+    for old in ("Поправка", "Дополнение", "(дополнение)", "Для разработчика", "Не дописано", "20% предоплата",
+                "без советов", "Советов пока не даёт", "скоро начнёт работу", "Elite ему не нужен",
+                "лучше для стоматологии в мире нет", "любой микроскоп можно заказать с любым креплением",
+                "GreenMED — после Zumax", "«Всё включено»", "без внешних адаптеров и проводов"):
+        assert old not in text, old
+    # 20/80 осталось только как деление света в делителе луча Zumax OMS 3200 Pro
+    assert [line for line in text.splitlines() if "20/80" in line] == [
+        "| Zumax OMS 3200 Pro | Наклонный делитель луча 50/50 или 20/80, адаптер для камеры Sony Full Frame | — |"]
+    for rule in ("### 2.3. Коммерческая логика", "### 2.8. Возражения", "**Микроскоп — КП и заказ только с креплением.**",
+                 "**Крепление входит в цену: цена модели одинаковая при любом доступном креплении.**",
+                 "**Клиент уверенно выбрал модель и знает, зачем она ему, — не отговаривать**",
+                 "**Есть сомнения или названные задачи не совпадают с тем, ради чего модель берут, — обязательно уточнить цели**", "Агент **консультирует и подбирает установку сам**",
+                 "Прочерк не значит, что опции нет", "Индивидуальные условия оплаты может уточнить менеджер",
+                 "поле у неё особенно широкое для её увеличения", "**Демонстрацию наконечников и приборов** агент сам не предлагает",
+                 "Микроскопы: **1. Carl Zeiss → 2. GreenMED → 3. Alltion → 4. Zumax.**",
+                 "**1. GreenMED → 2. Dentsply Sirona.**", "### 26.6. Сравнение моделей", "#### 26.10.4. GreenMED"):
+        assert rule in text, rule
+
+
+def test_kb_nsk_devices_migration_replaces_active_version_with_file():
+    """0021 ставит базу 3.2 (раздел 27 — наконечники и приборы NSK) поверх 3.1; второй прогон — ничего."""
+    import importlib
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    nsk = importlib.import_module("apps.chat.migrations.0021_kb_nsk_devices")
+    current = (Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md").read_text(encoding="utf-8").strip()
+    before = "### 2.3. Коммерческая логика\n\n## 27. Наконечники NSK\n\nПравка из админки"
+    old = KnowledgeBaseVersion.objects.create(content=before, source="admin", is_active=True, char_count=len(before))
+
+    nsk.load_nsk(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    old.refresh_from_db()
+    assert active.content == current and active.char_count == len(current)
+    assert not old.is_active and old.content == before
+    nsk.load_nsk(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+
+def test_kb_nsk_section_matches_catalog_and_linked_sections():
+    """Раздел 27: все модели каталога на месте, старых ограничений и рекламных обещаний нет, соседние разделы согласованы."""
+    import json
+    import re
+
+    text = (Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md").read_text(encoding="utf-8")
+    assert text.count("\n## 27. ") == 1
+    section = text[text.index("\n## 27. "):]
+    with open(Path(settings.BASE_DIR) / "apps" / "catalog" / "data" / "nsk.json", encoding="utf-8") as f:
+        names = [p["name"] for p in json.load(f)["products"]]
+    assert len(names) == 95
+    # модель — слова названия с цифрой или в верхнем регистре: «Z900KL», «VA2-LUX-HP», «XL-GT»
+    models = {w for name in names for w in re.findall(r"[A-Za-z0-9+-]+", name) if re.search(r"[A-Z]", w)
+              and (re.search(r"\d", w) or w.isupper()) and w not in {"NSK", "M4", "LUX", "PLUS"}}
+    assert not {m for m in models if m not in section}, {m for m in models if m not in section}
+    for old in ("без аллергии", "не травмируя", "20 секунд", "nsella", "NBX", "верна карточка", "Чего в списке нет",
+                "2- или 4-канальный, не указано", "X600"):
+        assert old not in section, old
+    for rule in ("у FX23 — до 30 000", "**Микромоторы смазывать нельзя**", "**Сам прибор не автоклавируют:**",
+                 "**Точно не поставляем:** модуль Link Module", "Бренд установки — ещё не переходник"):
+        assert rule in section, rule
+    assert "nsella" not in text.lower()   # поставщика не называем нигде в базе
+    # соседние разделы: электромоторы и скалеры в каталоге есть, гарантия NSK — своя, передача менеджеру — 27.15
+    assert "в нашем каталоге их нет" not in text and "электромоторов, отдельных скейлеров" not in text
+    assert "**NSK — свой срок у каждой модели**" in text and "27.15 (NSK)" in text
+    # ссылки на подразделы ведут на существующие заголовки
+    heads = set(re.findall(r"^#{3,4} (27\.\d+(?:\.\d+)?)\.", text, re.M))
+    assert set(re.findall(r"27\.\d+(?:\.\d+)?", text)) <= heads
 
 
 def test_admin_save_creates_new_active_version(admin_client):

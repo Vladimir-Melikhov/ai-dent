@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from apps.catalog.currency import rate_on, to_rub
 from apps.catalog.models import Product, ProductOption
+from apps.catalog import variants
 from apps.catalog.mounts import mount_choices, with_mount
 from .models import MAX_ITEM_QUANTITY, CartItem, Invoice, Order, OrderChange, OrderItem, OrderStatusHistory
 
@@ -33,13 +34,38 @@ class CartInvalid(Exception):
 def cart_item_allowed(product: Product) -> str | None:
     """Правило допуска — одно для витрины и агента: товар активен и у него есть цена в рублях.
 
-    Остаток не проверяется: товар «под заказ» купить можно. Количество 1–999 закреплено в БД.
+    Наличия на сайте нет, остаток не проверяется. Количество 1–999 закреплено в БД.
     """
     if not product.is_active:
         return "товар больше недоступен"
     if product.price_rub is None:
         return "цена по запросу — оставьте заявку менеджеру"
     return None
+
+
+def cart_variant(product, wanted) -> tuple[str, dict]:
+    """Варианты установки GREEN DENT для строки корзины: метка строки и selected_options.
+
+    Без галочки у товара — пусто, как раньше: одна строка на товар, опции не выбираются."""
+    if not product.unit_variants:
+        return "", {}
+    chosen = variants.pick(list(product.options.all()), wanted)
+    return variants.key(chosen), ({"option_ids": [o.id for o in chosen]} if chosen else {})
+
+
+def line_variant(product, options) -> str:
+    """Подпись варианта строки корзины: «верхняя подача, мягкая обивка»; не установка GREEN DENT — пусто."""
+    return variants.label(options) if product.unit_variants else ""
+
+
+def line_name(product, options) -> str:
+    """Название строки корзины: у установки GREEN DENT — с вариантом в скобках, как потом в заказе и счёте."""
+    return variants.with_variant(product.name, options) if product.unit_variants else product.name
+
+
+def line_is_base(product, options) -> bool:
+    """Строка с базовым вариантом (её показывает кнопка «В корзину» в каталоге); у остальных товаров — всегда."""
+    return not product.unit_variants or variants.is_base(list(product.options.all()), options)
 
 
 def option_ids(selected_options) -> list[int]:
@@ -160,7 +186,8 @@ def loupe_selection(product, config) -> dict | None:
 def mount_rows(product, quantity: int, picked) -> list[tuple[str, int]]:
     """Крепление микроскопов из формы: [крепление каждой штуки] → строки заказа «крепление, количество».
 
-    Не выбрано, чужое или не микроскоп — строка без крепления: его уточнит менеджер, заказ не останавливаем."""
+    Чужое или не микроскоп — строка без крепления. Заказ из чата без крепления не принимает create_order_from_cart;
+    с витрины (/checkout/) крепления нет — его уточнит менеджер."""
     choices = mount_choices(product)
     picked = picked[:quantity] if choices and isinstance(picked, list) else []
     rows: dict[str, int] = {}
@@ -185,6 +212,11 @@ def create_order_from_cart(owner, data: dict, created_by: str, version: str, *, 
             raise CartInvalid(f"{line.item.product.name}: {reason}")
         if not 1 <= line.item.quantity <= MAX_ITEM_QUANTITY:
             raise CartInvalid(f"{line.item.product.name}: некорректное количество")
+        # Заказ из чата: крепление каждого микроскопа клиент выбирает сам — без него заказ и счёт не делаем
+        if mounts is not None and mount_choices(line.item.product) and any(
+                not mount for mount, _ in mount_rows(line.item.product, line.item.quantity,
+                                                     mounts.get(str(line.item.product_id)))):
+            raise CartInvalid(f"Выберите крепление: {line.item.product.name}")
 
     # Параметры лупы из формы в чате (loupe=None — заказ с витрины: параметры уточняет менеджер)
     loupe_lines = {line.item.id: loupe_selection(line.item.product, (loupe or {}).get(str(line.item.product_id)))
@@ -204,9 +236,11 @@ def create_order_from_cart(owner, data: dict, created_by: str, version: str, *, 
         foreign = product.currency != Product.Currency.RUB
         total += line.line_total
         chosen = loupe_lines.get(line.item.id)
+        # Установка GREEN DENT: вариант — в названии строки, как крепление у микроскопа
+        title = line_name(product, line.options)
         # Одинаковые микроскопы с разным креплением — отдельные строки заказа и счёта, цена та же
         for mount, quantity in mount_rows(product, line.item.quantity, (mounts or {}).get(str(product.id))):
-            name = f"{product.name} ({chosen['summary']})" if chosen else with_mount(product.name, mount)
+            name = f"{product.name} ({chosen['summary']})" if chosen else with_mount(title, mount)
             OrderItem.objects.create(
                 order=order, product=product, product_name=name,
                 unit_price=line.unit_price, quantity=quantity, line_total=line.unit_price * quantity,
@@ -216,7 +250,6 @@ def create_order_from_cart(owner, data: dict, created_by: str, version: str, *, 
                 + ([{"name": "Крепление", "value": mount, "price_delta": "0"}] if mount else []),
                 source_price=product.price, source_currency=product.currency,
                 exchange_rate=rate_on(product.currency, today) if foreign else None,
-                under_order=product.stock_qty <= 0,
             )
     order.total_amount = total
     order.total_at_creation = total

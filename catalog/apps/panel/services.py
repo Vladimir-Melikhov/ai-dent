@@ -12,7 +12,8 @@ from django.db.models import Avg, Count, Q, Sum
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
 
-from apps.catalog.currency import rate_on
+from apps.catalog import variants
+from apps.catalog.currency import rate_on, to_rub
 from apps.catalog.models import Product
 from apps.catalog.mounts import clean_mount, with_mount
 from apps.chat.models import Conversation, LLMUsage, Message, Quote
@@ -682,11 +683,31 @@ def is_panel_quote(quote) -> bool:
     return PANEL_QUOTE_MARK in quote.number
 
 
+def line_options(product, wanted) -> list:
+    """Установка GREEN DENT: выбранные варианты строки (по одному из группы, не выбран или чужой — базовый).
+    У остальных товаров — пусто, строка как раньше."""
+    return variants.pick(list(product.options.all()), wanted) if product.unit_variants else []
+
+
+def options_rub(product, options) -> Decimal:
+    """Доплата за варианты в рублях — по той же формуле, что в корзине сайта и у консультанта."""
+    if not options:
+        return ZERO
+    rate = rate_on(product.currency)
+    return sum((to_rub(o.price_delta, rate) for o in options), ZERO)
+
+
+def options_snapshot(options) -> list[dict]:
+    return [{"id": o.id, "name": o.name, "value": o.value, "price_delta": str(o.price_delta)} for o in options]
+
+
 def parse_lines(raw) -> list[dict]:
-    """Позиции из формы: [{"id", "qty", "discount"}] → товар, количество, цена до и после скидки."""
+    """Позиции из формы: [{"id", "qty", "discount", "mount", "options"}] → товар, количество, цена до и после скидки.
+
+    options — id вариантов установки GREEN DENT; цена по прайсу — с доплатой за них."""
     if not isinstance(raw, list) or not raw:
         raise DocumentError("Добавьте хотя бы один товар")
-    products = Product.objects.select_related("category").in_bulk([r.get("id") for r in raw if isinstance(r, dict) and str(r.get("id", "")).isdigit()])
+    products = Product.objects.select_related("category").prefetch_related("options").in_bulk([r.get("id") for r in raw if isinstance(r, dict) and str(r.get("id", "")).isdigit()])
     lines = []
     for row in raw:
         product = products.get(int(row["id"])) if isinstance(row, dict) and str(row.get("id", "")).isdigit() else None
@@ -703,10 +724,11 @@ def parse_lines(raw) -> list[dict]:
             raise DocumentError(f"{product.name}: количество — от 1 до {MAX_ITEM_QUANTITY}")
         if not ZERO <= discount <= MAX_DISCOUNT:
             raise DocumentError(f"{product.name}: скидка — от 0 до {MAX_DISCOUNT}%")
-        listed = product.price_rub
+        options = line_options(product, row.get("options"))
+        listed = product.price_rub + options_rub(product, options)
         unit = (listed * (100 - discount) / 100).quantize(CENT)
         lines.append({
-            "product": product, "quantity": quantity, "list": listed, "unit": unit,
+            "product": product, "quantity": quantity, "list": listed, "unit": unit, "options": options,
             "mount": clean_mount(product, row.get("mount")),
             "discount": discount if unit < listed else ZERO,
         })
@@ -762,8 +784,9 @@ def quote_items(lines, with_details=True) -> list[dict]:
     for line in lines:
         product = line["product"]
         items.append({
-            "product_id": product.id, "name": with_mount(product.name, line["mount"]), "quantity": line["quantity"],
-            **({"mount": line["mount"]} if line["mount"] else {}),
+            "product_id": product.id, "name": with_mount(variants.with_variant(product.name, line["options"]), line["mount"]),
+            "quantity": line["quantity"], **({"mount": line["mount"]} if line["mount"] else {}),
+            **({"options": options_snapshot(line["options"])} if line["options"] else {}),
             "unit_price_rub": str(line["unit"]), "line_total_rub": str(line["unit"] * line["quantity"]),
             "list_price_rub": str(line["list"]) if line["discount"] else None,
             "discount_pct": str(line["discount"]) if line["discount"] else None,
@@ -891,11 +914,17 @@ def revise_quote(quote, *, client_name, client_phone, valid_days, lines, with_de
     return quote
 
 
+def quote_option_ids(item) -> list[int]:
+    """id вариантов установки из позиции КП (панельного или из чата) — чтобы правка и счёт по КП их сохранили."""
+    return [int(o["id"]) for o in item.get("options") or [] if isinstance(o, dict) and str(o.get("id", "")).isdigit()]
+
+
 def quote_form(quote) -> dict:
     """Форма КП, заполненная по готовому КП — для правки."""
     name, phone = quote_contact(quote)
     items = [
-        {"id": i["product_id"], "qty": i["quantity"], "discount": i.get("discount_pct") or "", "mount": i.get("mount") or ""}
+        {"id": i["product_id"], "qty": i["quantity"], "discount": i.get("discount_pct") or "", "mount": i.get("mount") or "",
+         "options": quote_option_ids(i)}
         for i in quote.items if i.get("product_id")
     ]
     days = max((quote.valid_until - timezone.localdate()).days, 1)
@@ -945,14 +974,16 @@ def create_invoice(user, *, buyer_type, name, inn, contact_name, phone, email, d
             foreign = product.currency != Product.Currency.RUB
             total += line["unit"] * line["quantity"]
             OrderItem.objects.create(
-                order=order, product=product, product_name=with_mount(product.name, line["mount"]),
+                order=order, product=product,
+                product_name=with_mount(variants.with_variant(product.name, line["options"]), line["mount"]),
                 unit_price=line["unit"], quantity=line["quantity"], line_total=line["unit"] * line["quantity"],
-                selected_options=[{"name": "Крепление", "value": line["mount"], "price_delta": "0"}] if line["mount"] else [],
+                selected_options=options_snapshot(line["options"])
+                + ([{"name": "Крепление", "value": line["mount"], "price_delta": "0"}] if line["mount"] else []),
                 list_unit_price=line["list"] if line["discount"] else None,
                 source_price=product.price, source_currency=product.currency,
                 exchange_rate=rate_on(product.currency, today) if foreign else None,
                 # цену задали мы: при подтверждении по курсу не пересчитывается
-                price_overridden=True, under_order=product.stock_qty <= 0,
+                price_overridden=True,
             )
         if delivery:
             OrderItem.objects.create(
@@ -977,7 +1008,8 @@ def create_invoice(user, *, buyer_type, name, inn, contact_name, phone, email, d
 def invoice_form_from_quote(deal) -> dict:
     """Форма счёта, заполненная по КП: те же товары, количество и скидки, клиент из карточки."""
     items = [
-        {"id": i["product_id"], "qty": i["quantity"], "discount": i.get("discount_pct") or "", "mount": i.get("mount") or ""}
+        {"id": i["product_id"], "qty": i["quantity"], "discount": i.get("discount_pct") or "", "mount": i.get("mount") or "",
+         "options": quote_option_ids(i)}
         for i in deal.quote.items if i.get("product_id")
     ]
     return {"items": json.dumps(items), "deal_id": str(deal.pk), "name": deal.client, "phone": deal.contact}

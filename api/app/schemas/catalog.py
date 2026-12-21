@@ -34,6 +34,18 @@ class ProductOptionOut(BaseModel):
     price_delta: Decimal
 
 
+class VariantOptionOut(BaseModel):
+    id: int
+    value: str
+    price_delta_rub: Decimal
+
+
+class VariantGroupOut(BaseModel):
+    """Установка GREEN DENT: что выбирают («Подача», «Обивка»); первый вариант — базовый, без доплаты."""
+    name: str
+    options: list[VariantOptionOut]
+
+
 class ContentBlockOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     block_type: str
@@ -55,7 +67,7 @@ class ProductListItemOut(BaseModel):
     currency: str
     # Цена в рублях по курсу ЦБ — её показывают карточки, она попадает в корзину и счёт
     price_rub: Decimal | None
-    stock_qty: int
+    is_top: bool
     priority: int
     category: CategoryOut
     brand: BrandOut
@@ -89,6 +101,8 @@ class ProductDetailOut(ProductListItemOut):
     characteristics: dict
     images: list[ProductImageOut]
     options: list[ProductOptionOut]
+    # Выбор подачи и обивки на карточке: только у товаров с галочкой «Установка GREEN DENT»
+    variants: list[VariantGroupOut] = []
     content_blocks: list[ContentBlockOut] = []
     # Не «loupe_demo»: так называется галочка у товара, и pydantic принял бы её за этот блок
     loupe_showcase: LoupeDemoOut | None = None

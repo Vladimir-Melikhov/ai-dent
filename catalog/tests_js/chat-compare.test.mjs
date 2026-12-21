@@ -7,7 +7,7 @@ const { comparisonHTML, rowsHTML, formatValue } = await import("../static/js/cha
 
 const product = (over = {}) => ({
   id: 1, slug: "slf-zumax", name: "SLF Zumax", full_name: "Бинокулярные лупы SLF Zumax", brand: "Zumax", country: "Китай",
-  price_rub: 48500, availability: "в наличии", badge: "", image: "products/slf.webp", ...over,
+  price_rub: 48500, badge: "", image: "products/slf.webp", ...over,
 });
 
 const loupes = (over = {}) => ({
@@ -51,13 +51,12 @@ test("«Хит» — плашка и серая колонка у своего �
   assert.doesNotMatch(plain, /chat-compare__hl|chat-compare__badge/);
 });
 
-test("пустое значение — прочерк, нет цены — «по запросу», не в наличии — «под заказ»", () => {
+test("пустое значение — прочерк, нет цены — «по запросу», наличия нет", () => {
   const table = loupes();
   table.products[0] = product({ price_rub: null });
-  table.products[1] = product({ id: 2, availability: "под заказ" });
   const html = comparisonHTML(table);
   assert.match(html, /<b>по запросу<\/b>/);
-  assert.match(html, /<small>под заказ<\/small>/);
+  assert.doesNotMatch(html, /в наличии|под заказ/);
   assert.match(html, /class="is-none">—</);
   assert.equal(formatValue(""), "—");
   assert.equal(formatValue(null), "—");

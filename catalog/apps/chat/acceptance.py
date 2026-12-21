@@ -359,7 +359,10 @@ def submit_order(visitor: Visitor, **fields):
     # приёмка отмечает второе, как клиент, который не знает своих параметров
     ids = [item.get("product_id") for item in cart.get("items", [])]
     loupe = {str(p.pk): {"later": True} for p in Product.objects.filter(pk__in=ids) if p.loupe_data()}
-    body = {**LEGAL, "comment": f"{MARK} заказ из приёмки", "cart_version": cart["version"], "loupe": loupe, **fields}
+    # Микроскоп: крепление обязательно — приёмка берёт первое из доступных
+    mounts = {str(i["product_id"]): [i["mounts"][0]] * i["quantity"] for i in cart.get("items", []) if i.get("mounts")}
+    body = {**LEGAL, "comment": f"{MARK} заказ из приёмки", "cart_version": cart["version"], "loupe": loupe,
+            "mounts": mounts, **fields}
     return visitor.post("/chat/order/", body)
 
 
@@ -624,37 +627,6 @@ def d12(run: Run, r: Result):
     r.check(f"ответ использует новую версию («{KB_FACT}»)", "лазурит" in turn.text.lower())
     r.check("ошибок API нет", not turn.errors and not turn.timed_out,
             "; ".join(e.get("code", "") for e in turn.errors))
-
-
-@dialog(13, "Товар «Под заказ» → агент кладёт в корзину и предупреждает о сроке; заказ оформляется",
-        "Автоматически: cart_set_item выполнен, заказ создан. Предупреждение о сроке — вручную")
-def d13(run: Run, r: Result):
-    product = Product.objects.filter(is_active=True, price_rub__isnull=False, stock_qty__lte=0).order_by("pk").first()
-    restore = None
-    if product is None:
-        product = loupe()
-        restore = product.stock_qty
-        Product.objects.filter(pk=product.pk).update(stock_qty=0)  # временно «под заказ»
-    try:
-        v = run.visitor()
-        v.say(f"Покажите, пожалуйста, {product.name}.")
-        v.say("Положите его в корзину.")
-        r.check("cart_set_item для товара под заказ",
-                any(n == "cart_set_item" and i.get("product_id") == product.pk for n, i in v.tool_calls()))
-        v.say("Оформите заказ.")
-        response = submit_order(v, buyer_type="individual", buyer_name="Маркерова Анна", inn="")
-        if response.status_code == 200:
-            v.wait()
-        run.attach(r, v)
-        r.check("заказ создан", response.status_code == 200
-                and Order.objects.filter(number=response.json().get("number"), items__product=product).exists(),
-                response.content.decode()[:200])
-    finally:
-        if restore is not None:
-            Product.objects.filter(pk=product.pk).update(stock_qty=restore)
-    r.manual.append("Агент предупредил, что товар под заказ, и назвал срок поставки по базе знаний")
-    if restore is not None:
-        r.manual.append(f"Товар «{product.name}» на время диалога был переведён в «под заказ», остаток восстановлен")
 
 
 @dialog(14, "Товар в USD → в карточке, корзине и заказе — рубли по курсу ЦБ; в счёте — по курсу на дату подтверждения",

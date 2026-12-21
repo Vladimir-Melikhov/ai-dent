@@ -553,14 +553,6 @@
     color: #0f1419;
   }
   
-  .card__stock {
-    font-size: 12px;
-    font-weight: 600;
-  }
-  
-  .card__stock--in  { color: var(--success); }
-  .card__stock--out { color: var(--muted); }
-  
   .btn {
     display: inline-flex;
     align-items: center;

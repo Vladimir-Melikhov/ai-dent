@@ -288,3 +288,18 @@ def test_admin_login_attempts_limited(client):
         client.post("/admin/login/", {"username": "81703097097", "password": "wrong"})
     response = client.post("/admin/login/", {"username": "+7 170 309 70 97", "password": "pass-12345"})
     assert "_auth_user_id" not in client.session and "Слишком много попыток" in response.content.decode()
+
+
+def test_cart_merge_keeps_unit_variants_apart(redis_client):
+    """Установка GREEN DENT: при входе строки с одним вариантом складываются, с разными — остаются отдельно."""
+    unit = Product.objects.create(name="Установка", brand=Brand.objects.create(name="GreenMED"),
+                                  category=Category.objects.create(name="Установки"), price=1000, unit_variants=True)
+    user = User.objects.create_user(phone="+79990000005")
+    session = AnonSession.objects.create()
+    CartItem.objects.create(user=user, product=unit, quantity=1, variant="1")
+    CartItem.objects.create(session=session, product=unit, quantity=2, variant="1")
+    CartItem.objects.create(session=session, product=unit, quantity=3, variant="2")
+
+    merge_guest_data(guest_request(session), user)
+
+    assert dict(CartItem.objects.filter(user=user).values_list("variant", "quantity")) == {"1": 3, "2": 3}

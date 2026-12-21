@@ -27,8 +27,38 @@
     if (data.discount) $('.l-disc', row).value = data.discount;
     recalc();
     if (data.mount) $('.l-mount', row).value = data.mount;
+    if (Array.isArray(data.options)) {
+      for (const select of row.querySelectorAll('.l-opt')) {
+        const id = data.options.map(String).find((v) => [...select.options].some((o) => o.value === v));
+        if (id) select.value = id;
+      }
+      recalc();
+    }
     return row;
   }
+
+  // Установка GREEN DENT: выбор вариантов с доплатой (первый — базовый); у остальных товаров списков нет
+  function syncOptions(row, product) {
+    const box = $('.l-opts', row);
+    const id = product ? String(product.id) : '';
+    if (box.dataset.product === id) return;
+    box.dataset.product = id;
+    box.replaceChildren(...(product?.variants || []).map((group) => {
+      const select = document.createElement('select');
+      select.className = 'l-opt';
+      select.setAttribute('aria-label', group.name);
+      select.replaceChildren(...group.options.map((o) => {
+        const opt = new Option(`${group.name}: ${o.value}${o.delta > 0 ? ` (+${rub(o.delta)})` : ''}`, String(o.id));
+        opt.dataset.delta = String(o.delta || 0);
+        return opt;
+      }));
+      return select;
+    }));
+  }
+
+  const optionIds = (row) => [...row.querySelectorAll('.l-opt')].map((s) => Number(s.value)).filter(Boolean);
+  const optionsDelta = (row) => [...row.querySelectorAll('.l-opt')]
+    .reduce((sum, s) => sum + (Number(s.selectedOptions[0]?.dataset.delta) || 0), 0);
 
   // Крепление есть только у микроскопов; список пересобирается, когда в строке выбран другой товар
   function syncMount(row, product) {
@@ -46,15 +76,18 @@
     const product = byLabel.get(input.value) || null;
     input.setCustomValidity(product ? '' : 'Выберите товар из списка');
     syncMount(row, product);
+    syncOptions(row, product);
     const qty = Math.max(1, Math.round(number($('.l-qty', row).value)) || 1);
     const discount = Math.min(99, Math.max(0, number($('.l-disc', row).value)));
-    return { row, product, qty, discount };
+    // цена по прайсу — с доплатой за выбранные варианты установки
+    const list = product ? product.price + optionsDelta(row) : 0;
+    return { row, product, qty, discount, list };
   }
 
   function recalc() {
     let full = 0, paid = 0, count = 0;
     for (const row of linesBox.children) {
-      const { product, qty, discount } = rowState(row);
+      const { product, qty, discount, list } = rowState(row);
       const price = $('.l-price', row), sum = $('.l-sum', row);
       const info = $('.l-info', row);
       if (info) {
@@ -65,11 +98,11 @@
       }
       if (!product) { price.textContent = '—'; price.classList.remove('was'); sum.textContent = '—'; continue; }
       count += 1;
-      const unit = unitPrice(product.price, discount);
-      full += product.price * qty;
+      const unit = unitPrice(list, discount);
+      full += list * qty;
       paid += unit * qty;
       price.textContent = rub(unit);
-      price.title = unit < product.price ? `по прайсу ${rub(product.price)}` : '';
+      price.title = unit < list ? `по прайсу ${rub(list)}` : '';
       sum.textContent = rub(unit * qty);
     }
     const delivery = number($('#delivery').value);
@@ -95,7 +128,7 @@
 
   function collect() {
     return [...linesBox.children].map(rowState).filter((s) => s.product).map((s) => ({
-      id: s.product.id, qty: s.qty, discount: s.discount, mount: $('.l-mount', s.row).value,
+      id: s.product.id, qty: s.qty, discount: s.discount, mount: $('.l-mount', s.row).value, options: optionIds(s.row),
     }));
   }
 

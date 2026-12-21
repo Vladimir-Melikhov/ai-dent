@@ -15,6 +15,9 @@ class CartItem(models.Model):
     product = models.ForeignKey("catalog.Product", on_delete=models.CASCADE, related_name="cart_items")
     quantity = models.PositiveIntegerField(default=1, verbose_name="Количество")
     selected_options = models.JSONField(default=dict, blank=True, verbose_name="Выбранные опции")
+    # Варианты установки GREEN DENT (catalog/variants.py): id выбранных строк через запятую; у остальных товаров пусто —
+    # тогда, как и раньше, одна строка корзины на товар
+    variant = models.CharField(max_length=100, blank=True, default="", db_default="", verbose_name="Вариант")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -31,8 +34,9 @@ class CartItem(models.Model):
                 condition=models.Q(quantity__gte=1, quantity__lte=MAX_ITEM_QUANTITY),
                 name="cart_item_quantity_range",
             ),
+            models.UniqueConstraint(fields=["user", "product", "variant"], name="cart_item_user_product_variant"),
+            models.UniqueConstraint(fields=["session", "product", "variant"], name="cart_item_session_product_variant"),
         ]
-        unique_together = [("user", "product"), ("session", "product")]
 
     def __str__(self):
         return f"{self.product_id} x{self.quantity}"

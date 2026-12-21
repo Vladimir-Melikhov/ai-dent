@@ -36,6 +36,7 @@ from .access import (
 )
 from .forms import CategoryForm, CostForm, DealForm, EntryForm, ServerForm
 from apps.catalog.models import Product
+from apps.catalog import variants
 from apps.catalog.mounts import mount_choices
 from .models import Category, Deal, Entry, Server
 
@@ -750,15 +751,26 @@ def details_count(product):
     return {"groups": len(groups), "items": sum(len(items) or 1 for _, items in groups)}
 
 
+def doc_variants(product) -> dict:
+    """Установка GREEN DENT: варианты с доплатой в рублях для выбора в строке КП и счёта; первый — базовый."""
+    options = list(product.options.all()) if product.unit_variants else []
+    if not options:
+        return {}
+    return {"variants": [
+        {"name": name, "options": [{"id": o.id, "value": o.value, "delta": float(services.options_rub(product, [o]))}
+                                   for o in rows]}
+        for name, rows in variants.groups(options).items()]}
+
+
 @panel_required
 def documents(request):
     ctx = page_context(request, "documents")
     quotes, invoices = services.recent_documents()
     products = [
         {"id": p.pk, "name": p.name, "sku": p.sku or "", "price": float(p.price_rub),
-         "details": details_count(p), "mounts": mount_choices(p)}
+         "details": details_count(p), "mounts": mount_choices(p), **doc_variants(p)}
         for p in Product.objects.filter(is_active=True, price_rub__isnull=False).select_related("category")
-        .prefetch_related("content_blocks").order_by("name")[:3000]
+        .prefetch_related("content_blocks", "options").order_by("name")[:3000]
     ]
     form = request.session.pop("doc_form", {})
     quote_deal = None

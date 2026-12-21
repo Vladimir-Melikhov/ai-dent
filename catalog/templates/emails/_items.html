@@ -11,7 +11,6 @@
     <td style="padding:13px 0; border-bottom:1px solid #d6d4d2; font-size:14px; line-height:1.4; color:#0f1419;">
       {{ line.name }}
       {% if line.discount %}<div style="margin-top:2px; font-size:11px; color:#525c6d;"><s>{{ line.list_price }}</s> · скидка {{ line.discount }}</div>{% endif %}
-      {% if line.under_order %}<div style="margin-top:2px; font-size:11px; color:#525c6d;">Под заказ</div>{% endif %}
     </td>
     <td align="right" valign="top" style="padding:13px 0 13px 10px; border-bottom:1px solid #d6d4d2; font-size:14px; color:#0f1419;">{{ line.quantity }}</td>
     <td class="hide-sm" align="right" valign="top" style="padding:13px 0 13px 14px; border-bottom:1px solid #d6d4d2; font-size:14px; font-weight:700; color:#0f1419; white-space:nowrap;">{{ line.price }}</td>

@@ -192,6 +192,189 @@ function renderBlock(block) {
   `);
 }
 
+/* ---- Установка GREEN DENT: подача и обивка с доплатой; первый вариант в группе — базовый ---- */
+function renderVariants(product) {
+  const groups = (Array.isArray(product.variants) ? product.variants : []).filter(
+    (g) => Array.isArray(g.options) && g.options.length
+  );
+  if (!groups.length || product.price_rub == null) return "";
+  const base = Number(product.price_rub);
+  // «мягкая обивка» в группе «Обивка» → «Мягкая»; одна группа — на чипе полная цена, несколько — доплата
+  const label = (text, group) => {
+    const full = String(text || "");
+    const short = full.replace(new RegExp(`\\s*${group.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "i"), " ").trim();
+    const s = short || full;
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  };
+  const single = groups.length === 1;
+  return `
+    <div class="product-variants">
+      ${groups
+        .map(
+          (g) => `
+        <div class="product-variants__group" role="group" aria-label="${escapeHTML(g.name)}">
+          <div class="product-variants__name">${escapeHTML(g.name)}</div>
+          <div class="product-variants__opts">
+            ${g.options
+              .map((o, i) => {
+                const delta = Number(o.price_delta_rub) || 0;
+                return `
+              <button type="button" class="product-variants__btn${i === 0 ? " is-active" : ""}"
+                data-id="${Number(o.id)}" data-delta="${delta}" data-group="${escapeHTML(g.name)}"
+                data-value="${escapeHTML(o.value)}" aria-pressed="${i === 0}">
+                <span>${escapeHTML(label(o.value, g.name))}</span>
+                ${single
+                  ? `<span class="product-variants__delta">${formatPrice(Math.round((base + delta) * 100) / 100)}</span>`
+                  : delta > 0 ? `<span class="product-variants__delta">+${formatPrice(delta)}</span>` : ""}
+              </button>`;
+              })
+              .join("")}
+          </div>
+        </div>`
+        )
+        .join("")}
+    </div>
+  `;
+}
+
+/* Клик по варианту — цена на странице сразу с доплатой; выбранные id уходят в корзину с кнопки */
+function initVariants(root, product) {
+  const box = root.querySelector(".product-variants");
+  const priceEl = root.querySelector(".product-price");
+  const buyBtn = root.querySelector(".product-buy");
+  if (!box || !priceEl || !buyBtn) return;
+  const base = Number(product.price_rub);
+  const update = () => {
+    const picked = [...box.querySelectorAll(".product-variants__btn.is-active")];
+    const extra = picked.reduce((sum, b) => sum + (Number(b.dataset.delta) || 0), 0);
+    priceEl.textContent = formatPrice(Math.round((base + extra) * 100) / 100);
+    buyBtn.dataset.optionIds = picked.map((b) => b.dataset.id).join(",");
+  };
+  box.querySelectorAll(".product-variants__group").forEach((group) => {
+    group.querySelectorAll(".product-variants__btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        group.querySelectorAll(".product-variants__btn").forEach((b) => {
+          b.classList.toggle("is-active", b === btn);
+          b.setAttribute("aria-pressed", String(b === btn));
+        });
+        update();
+      });
+    });
+  });
+  update();
+}
+
+/* ---- Установки GreenMED: цвета обивки с фото производителя — только для показа, на цену и корзину не влияют ---- */
+const UNIT_COLORS_URL = "/static/data/greenmed-colors.json";
+const unitColorSrc = (slug, image) => `/static/img/greenmed/${encodeURIComponent(slug)}/${encodeURIComponent(image)}.webp`;
+
+async function fetchUnitColors(product) {
+  if (product?.brand?.name !== "GreenMED") return null;
+  try {
+    const response = await fetch(UNIT_COLORS_URL);
+    if (!response.ok) return null;
+    const data = await response.json();
+    const entry = data?.products?.[product.slug];
+    return entry && Array.isArray(entry.sets) && entry.sets.length ? entry : null;
+  } catch {
+    return null; // палитры нет — карточка как обычно
+  }
+}
+
+// Набор цветов под выбранную обивку: по чипу «Обивка», без выбора — первый набор
+function activeColorSet(root, colors) {
+  const chip = root.querySelector('.product-variants__btn.is-active[data-group="Обивка"]');
+  const value = chip ? chip.dataset.value : "";
+  return colors.sets.find((s) => s.upholstery === value) || colors.sets[0];
+}
+
+function renderUnitColors(product, colors, showDefault) {
+  if (!colors) return "";
+  return `
+    <div class="unit-colors">
+      <div class="product-variants__name">Цвет</div>
+      ${colors.sets
+        .map(
+          (set, k) => `
+        <div class="unit-colors__set" data-upholstery="${escapeHTML(set.upholstery)}"${k === 0 ? "" : " hidden"}>
+          ${set.colors
+            .map(
+              (c, i) => `
+            <button type="button" class="unit-colors__dot${showDefault && c.image === colors.default ? " is-active" : ""}"
+              style="--dot:${/^#[0-9A-F]{6}$/i.test(c.hex) ? c.hex : "#ccc"}" data-image="${escapeHTML(c.image)}"
+              data-src="${unitColorSrc(product.slug, c.image)}" aria-label="Цвет ${i + 1}"></button>`
+            )
+            .join("")}
+        </div>`
+        )
+        .join("")}
+      <div class="unit-colors__note">Цвет — на выбор, на цену не влияет</div>
+    </div>
+  `;
+}
+
+// «мягкая обивка» → «Мягкая»: слово «Обивка» уже стоит подписью строки
+const upholsteryWord = (value) => {
+  const word = String(value || "").replace(/\s*обивка\s*/i, " ").trim() || String(value || "");
+  return word.charAt(0).toUpperCase() + word.slice(1);
+};
+
+// Выбор перед ценой: обивка с точной ценой и цвета, без подложки. Нет ни того ни другого — ничего
+function renderUnitConfig(product, colors) {
+  const variants = renderVariants(product);
+  const only = !variants && colors && colors.sets.length === 1 ? colors.sets[0].upholstery : "";
+  const fixed = only
+    ? `<div class="product-variants__group product-config__fixed">
+        <div class="product-variants__name">Обивка</div>
+        <span class="product-config__tag">${escapeHTML(upholsteryWord(only))}</span>
+      </div>`
+    : "";
+  const palette = renderUnitColors(product, colors, true);
+  if (!variants && !fixed && !palette) return "";
+  return `<div class="product-config">${variants}${fixed}${palette}</div>`;
+}
+
+function initUnitColors(root, colors) {
+  const box = root.querySelector(".unit-colors");
+  if (!box || !colors) return;
+  const visual = root.querySelector(".product-hero__visual");
+  const show = (dot) => {
+    let img = root.querySelector("#product-main-image");
+    if (!img && visual) {
+      img = document.createElement("img");
+      img.className = "product-hero__image";
+      img.id = "product-main-image";
+      visual.appendChild(img);
+    }
+    if (img) img.src = dot.dataset.src;
+    box.querySelectorAll(".unit-colors__dot").forEach((d) => d.classList.toggle("is-active", d === dot));
+    root.querySelectorAll(".product-thumb").forEach((t) => t.classList.remove("is-active"));
+  };
+  const syncSet = () => {
+    const set = activeColorSet(root, colors);
+    const wasColor = box.querySelector(".unit-colors__dot.is-active");
+    let visible = null;
+    box.querySelectorAll(".unit-colors__set").forEach((el) => {
+      el.hidden = el.dataset.upholstery !== set.upholstery;
+      if (!el.hidden) visible = el;
+    });
+    // показывали фото цвета — после смены обивки фото цвета из нового набора
+    if (wasColor && visible && !visible.contains(wasColor)) {
+      const dots = [...visible.querySelectorAll(".unit-colors__dot")];
+      show(dots.find((d) => d.dataset.image === colors.default) || dots[0]);
+    }
+  };
+  box.addEventListener("click", (event) => {
+    const dot = event.target.closest(".unit-colors__dot");
+    if (dot) show(dot);
+  });
+  root.querySelectorAll(".product-variants__btn").forEach((btn) => btn.addEventListener("click", syncSet));
+  root.querySelectorAll(".product-thumb").forEach((thumb) =>
+    thumb.addEventListener("click", () => box.querySelectorAll(".unit-colors__dot").forEach((d) => d.classList.remove("is-active")))
+  );
+  syncSet();
+}
+
 function renderContentBlocks(blocks) {
   if (!Array.isArray(blocks) || !blocks.length) return "";
   return blocks.map(renderBlock).filter(Boolean).join("");
@@ -397,18 +580,13 @@ function initDescriptionToggle(root) {
   window.addEventListener("resize", check);
 }
 
-function renderProduct(product) {
+function renderProduct(product, colors = null) {
   const root = document.getElementById("product-root");
   if (!root) return;
 
   const images = collectImages(product);
-  const mainImage = images[0] ? getImage(images[0]) : "";
-  const inStock = Number(product.stock_qty) > 0;
-
-  const stock = inStock
-    ? `<span class="product-stock">В наличии</span>`
-    : `<span class="product-stock product-stock--out">Под заказ</span>`;
-
+  // установка GreenMED: первое фото — цвет по умолчанию, как на сайте производителя; своих фото нет — берём его из палитры
+  const mainImage = images[0] ? getImage(images[0]) : colors ? unitColorSrc(product.slug, colors.default) : "";
   const parts = [];
   const fromChars = renderProductCharacteristics(product.characteristics);
   if (fromChars) parts.push(fromChars);
@@ -470,10 +648,11 @@ function renderProduct(product) {
           <span>${escapeHTML(product.brand?.name || "")}</span>
         </div>
 
+        ${renderUnitConfig(product, colors)}
+
         <div class="product-hero__bottom">
           <div class="product-price">${product.price_rub != null ? formatPrice(product.price_rub) : "Цена по запросу"}</div>
           ${product.currency && product.currency !== "RUB" ? `<div class="product-price-source">${product.currency} ${Number(product.price).toLocaleString("ru-RU")} · по курсу ЦБ</div>` : ""}
-          ${stock}
         </div>
 
         <button
@@ -502,6 +681,8 @@ function renderProduct(product) {
   `;
 
   initLoupeDemo(root, product);
+  initVariants(root, product);
+  initUnitColors(root, colors);
   initImageZoom(root);
   initDescriptionToggle(root);
 
@@ -519,7 +700,7 @@ function renderProduct(product) {
     });
   });
 
-  /* ---- Кнопка "В корзину" — и для товара «Под заказ»: его оформляют так же, срок поставки уточняет менеджер ---- */
+  /* ---- Кнопка "В корзину" ---- */
   const buyBtn = root.querySelector(".product-buy");
   if (buyBtn) {
     const label = buyBtn.querySelector(".product-buy__label");
@@ -528,7 +709,9 @@ function renderProduct(product) {
       buyBtn.disabled = true;
       try {
         if (window.addToCart) {
-          await window.addToCart(Number(buyBtn.dataset.productId), 1);
+          // Установка GREEN DENT — выбранные подача и обивка; у остальных товаров вариантов нет
+          const optionIds = (buyBtn.dataset.optionIds || "").split(",").filter(Boolean).map(Number);
+          await window.addToCart(Number(buyBtn.dataset.productId), 1, optionIds.length ? optionIds : null);
         }
         if (label) label.textContent = "Добавлено ✓";
         setTimeout(() => {
@@ -578,7 +761,7 @@ async function loadProduct() {
       renderError();
       return;
     }
-    renderProduct(product);
+    renderProduct(product, await fetchUnitColors(product));
   } catch (error) {
     console.error("Product loading error:", error);
     renderError();

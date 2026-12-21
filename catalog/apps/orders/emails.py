@@ -26,10 +26,9 @@ def order_buyer_rows(order) -> list[tuple[str, str]]:
 def send_order_email(order):
     """Отправить уведомление о заказе клиенту и менеджеру."""
     items = order.items.select_related("product").all()
-    under_order = any(item.under_order for item in items)
 
     text_body = render_to_string("orders/email_order.txt", {
-        "order": order, "items": items, "manager_email": settings.MANAGER_EMAIL, "under_order": under_order,
+        "order": order, "items": items, "manager_email": settings.MANAGER_EMAIL,
     })
     subject = f"Заказ №{order.number} — Ай-Дент"
 
@@ -45,7 +44,7 @@ def send_order_email(order):
 
     msg = letter(subject, text_body, recipients, "orders/email_order.html", {
         "order": order, "buyer": order_buyer_rows(order), "lines": invoice_lines(order),
-        "total": rub_text(order.total_amount or 0), "under_order": under_order,
+        "total": rub_text(order.total_amount or 0),
     })
 
     try:

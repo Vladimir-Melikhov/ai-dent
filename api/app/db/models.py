@@ -56,6 +56,8 @@ class Product(Base):
     characteristics: Mapped[dict] = mapped_column(JSON)
     # Бинокулярные лупы: галочка, тип, межзрачковое расстояние (у индивидуальных); увеличения и расстояния — в таблицах
     is_loupe: Mapped[bool]
+    # Установки GREEN DENT: выбор подачи и обивки с доплатой (строки ProductOption, см. ai/variants.py)
+    unit_variants: Mapped[bool]
     loupe_kind: Mapped[str]
     loupe_demo: Mapped[bool]
     loupe_depth: Mapped[str]
@@ -65,6 +67,7 @@ class Product(Base):
     loupe_optics: Mapped[str]
     loupe_mount: Mapped[str]
     badge: Mapped[str]
+    is_top: Mapped[bool]
     priority: Mapped[int]
     is_active: Mapped[bool]
     created_at: Mapped[datetime.datetime]
@@ -77,7 +80,9 @@ class Product(Base):
     images: Mapped[list["ProductImage"]] = relationship(
         back_populates="product", order_by="ProductImage.sort_order"
     )
-    options: Mapped[list["ProductOption"]] = relationship(back_populates="product")
+    options: Mapped[list["ProductOption"]] = relationship(
+        back_populates="product", order_by="ProductOption.sort_order, ProductOption.id"
+    )
     loupe_options: Mapped[list["LoupeOption"]] = relationship(order_by="LoupeOption.sort_order, LoupeOption.id")
     loupe_distances: Mapped[list["LoupeDistance"]] = relationship(order_by="LoupeDistance.sort_order, LoupeDistance.id")
     loupe_ipds: Mapped[list["LoupeIpd"]] = relationship(order_by="LoupeIpd.sort_order, LoupeIpd.id")
@@ -139,6 +144,7 @@ class ProductOption(Base):
     name: Mapped[str]
     value: Mapped[str]
     price_delta: Mapped[decimal.Decimal] = mapped_column(Numeric(12, 2))
+    sort_order: Mapped[int]
 
     product: Mapped["Product"] = relationship(back_populates="options")
 
@@ -183,6 +189,8 @@ class CartItem(Base):
     product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("catalog_product.id"))
     quantity: Mapped[int]
     selected_options: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Варианты установки GREEN DENT: id выбранных строк через запятую; у остальных товаров пусто
+    variant: Mapped[str] = mapped_column(default="")
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_now)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
 

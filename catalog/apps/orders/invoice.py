@@ -59,7 +59,6 @@ def invoice_lines(order) -> list[dict]:
             "total": rub_text(item.line_total),
             "list_price": rub_text(item.list_unit_price) if pct is not None else None,
             "discount": f"−{percent_text(pct)}" if pct is not None else None,
-            "under_order": item.under_order,
         })
     return lines
 

@@ -59,3 +59,21 @@ def test_chat_search_and_overview_see_subcategories(catalog, optics):
     assert rows[optics["slug"]]["products"] == 4  # сама «Оптика» пустая, но в подкатегориях — 4 товара
     assert rows[optics["slug"]]["price_rub_from"] == 48500.0 and rows[optics["slug"]]["price_rub_to"] == 2924329.0
     assert rows[f"mikroskopy-{tag}"]["products"] == 3 and rows[f"mikroskopy-{tag}"]["parent"] == f"Оптика {tag}"
+
+
+def test_default_order_follows_catalog_tree_and_top_badge_is_only_a_flag(client, catalog, optics):
+    """По умолчанию — разделами, как в каталоге: лупы (sort_order 1) раньше микроскопов (2), хотя у EXTARO приоритет 10;
+    внутри раздела — приоритет. Значок «Топ продаж» — только галочка is_top, приоритет его не даёт."""
+    def items():
+        return client.get("/api/catalog/products", params={"category": optics["slug"], "page_size": 50}).json()["items"]
+
+    ids = [item["id"] for item in items()]
+    assert ids[:2] == [catalog["loupe"], catalog["extaro"]]
+    assert not any(item["is_top"] for item in items())
+
+    admin_sql("UPDATE catalog_product SET is_top = true WHERE id = $1", catalog["pico"])
+    try:
+        top = {item["id"]: item["is_top"] for item in items()}
+        assert top[catalog["pico"]] is True and top[catalog["extaro"]] is False
+    finally:
+        admin_sql("UPDATE catalog_product SET is_top = false WHERE id = $1", catalog["pico"])

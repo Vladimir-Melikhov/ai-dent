@@ -25,6 +25,17 @@
 вертикальная регулировка и поле обзора у каждого увеличения (исправить карточку на проде, не трогая цену, остаток,
 увеличения, расстояния, оправы и межзрачковое в форме заказа). Параметр лупы ставится, только если его ключ есть
 в файле (пустая строка — очистить); поле обзора — только у увеличений, которые уже есть у товара.
+Раздел blocks товара — отдельные блоки под «Главным о товаре» (например, разделы со страницы производителя):
+[{"title": …, "subtitle": …, "body": …, "data": ["строка" или {"label": …, "value": …}], "image": "greenmed/pedal.webp"}].
+Блок «Описание» с тем же заголовком обновляется, нового — создаётся, остальные блоки товара (из админки) не трогаются.
+image — картинка блока из data/block-images/: в медиа кладётся один раз как content/<путь> и общая у всех карточек;
+новая картинка — новое имя файла. Без image картинка блока не меняется. Пишется при создании, --update и --texts.
+Раздел variants товара — установка GREEN DENT с выбором подачи и обивки (catalog/variants.py):
+[{"name": "Подача", "options": [{"value": "нижняя подача", "price_delta": 0}, {"value": "верхняя подача",
+"price_delta": 25350}]}]. Первый вариант в группе — базовый, с доплатой 0. Ставит галочку «Установка GREEN DENT»
+и приводит «Варианты установки» к файлу: строка с тем же «что выбирают» и «вариант» обновляется (id не меняется —
+корзины клиентов остаются верными), новой — создаётся, лишние удаляются. Пишется при создании и --update; --texts
+варианты и цены не трогает. Нет раздела — варианты товара не меняются.
 Всё в одной транзакции: ошибка в любом товаре — не загружается ничего.
 """
 import json
@@ -33,6 +44,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from django.core.files import File
+from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
@@ -46,10 +58,13 @@ from apps.catalog.models import (
     Product,
     ProductContentBlock,
     ProductImage,
+    ProductOption,
 )
 
 DEFAULT_FILE = Path(__file__).resolve().parents[2] / "data" / "optika.json"
 PHOTOS_DIR = DEFAULT_FILE.parent / "photos"
+BLOCK_IMAGES_DIR = DEFAULT_FILE.parent / "block-images"
+BLOCK_IMAGE = re.compile(r"[a-z0-9_-]+(/[a-z0-9_-]+)*\.webp")
 KINDS = {Product.LoupeKind.UNIVERSAL, Product.LoupeKind.INDIVIDUAL}
 REQUIRED = ("slug", "name", "brand", "category", "price", "stock_qty", "description", "characteristics")
 STATUSES = ("создан", "обновлён", "перенесён", "пропущен")
@@ -105,6 +120,12 @@ def validate(data: dict) -> list[str]:
             errors.append(f"{where}: нет текста «Подбор оптики» для «{item['fitting']}»")
         if item.get("fitting") and loupe is None:
             errors.append(f"{where}: «Подбор оптики» бывает только у лупы")
+        if "variants" in item and not variants_ok(item["variants"]):
+            errors.append(f"{where}: variants — группы с name и не меньше чем двумя options (value, price_delta ≥ 0), "
+                          "у первого варианта доплата 0, названия не повторяются")
+        if "blocks" in item and not blocks_ok(item["blocks"]):
+            errors.append(f"{where}: blocks — список блоков с непустым title; data — строки или "
+                          '{"label": …, "value": …}; image — файл .webp из data/block-images/')
     moves = data.get("move", {})
     if not isinstance(moves, dict) or not all(isinstance(v, str) and all(category_path(v)) for v in moves.values()):
         errors.append("move: «адрес товара → категория через « / »»")
@@ -115,6 +136,43 @@ def validate(data: dict) -> list[str]:
                                              for k, v in same.items()):
         errors.append("same_photos: «адрес товара → адрес товара, чьи фото взять»")
     return errors
+
+
+def variants_ok(groups) -> bool:
+    def delta(value) -> bool:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0
+
+    def group_ok(g) -> bool:
+        if not (isinstance(g, dict) and set(g) == {"name", "options"} and isinstance(g["name"], str)
+                and g["name"].strip() and isinstance(g["options"], list) and len(g["options"]) >= 2):
+            return False
+        rows = g["options"]
+        if not all(isinstance(o, dict) and set(o) == {"value", "price_delta"} and isinstance(o["value"], str)
+                   and o["value"].strip() and delta(o["price_delta"]) for o in rows):
+            return False
+        return rows[0]["price_delta"] == 0 and len({o["value"] for o in rows}) == len(rows)
+
+    return (isinstance(groups, list) and groups and all(map(group_ok, groups))
+            and len({g["name"] for g in groups}) == len(groups))
+
+
+def blocks_ok(blocks) -> bool:
+    def text(value) -> bool:
+        return isinstance(value, str)
+
+    def row(value) -> bool:
+        return (text(value) and value.strip()) or (
+            isinstance(value, dict) and set(value) <= {"label", "value"} and all(map(text, value.values()))
+            and any(v.strip() for v in value.values()))
+
+    def image(value) -> bool:
+        return value is None or (text(value) and BLOCK_IMAGE.fullmatch(value) and (BLOCK_IMAGES_DIR / value).is_file())
+
+    return isinstance(blocks, list) and all(
+        isinstance(b, dict) and set(b) <= {"title", "subtitle", "body", "data", "image"}
+        and text(b.get("title")) and b["title"].strip() and text(b.get("subtitle", "")) and text(b.get("body", ""))
+        and isinstance(b.get("data", []), list) and all(map(row, b.get("data", []))) and image(b.get("image"))
+        for b in blocks)
 
 
 def photo_files(slug: str) -> list[Path]:
@@ -202,6 +260,7 @@ class Command(BaseCommand):
             fields = ["description", "characteristics", "updated_at"]
             notes = self.loupe_specs(product, item.get("loupe"), fields) if product.is_loupe else []
             product.save(update_fields=fields)
+            self.text_blocks(product, item.get("blocks"))
             self.stdout.write(f"  тексты обновлены: {product.name}" + (f" [{'; '.join(notes)}]" if notes else ""))
             return "обновлён"
         if product and not options["update"]:
@@ -235,6 +294,9 @@ class Command(BaseCommand):
         product.save()
 
         self.loupe_rows(product, loupe)
+        self.text_blocks(product, item.get("blocks"))
+        if "variants" in item:
+            self.unit_variants(product, item["variants"])
         notes = []
         if item.get("fitting"):
             if not self.fitting_block(product, data["fitting"][item["fitting"]]):
@@ -390,6 +452,47 @@ class Command(BaseCommand):
         if loupe["kind"] == Product.LoupeKind.INDIVIDUAL:
             LoupeIpd.objects.bulk_create([
                 LoupeIpd(product=product, value=v, sort_order=int(number(v))) for v in loupe.get("ipds", [])])
+
+    def unit_variants(self, product: Product, groups: list) -> None:
+        """Галочка «Установка GREEN DENT» и варианты как в файле; у строк, что уже были, id не меняется."""
+        keep, order = [], 0
+        existing = {(o.name, o.value): o for o in product.options.all()}
+        for group in groups:
+            for row in group["options"]:
+                order += 1
+                option = existing.get((group["name"], row["value"])) or ProductOption(
+                    product=product, name=group["name"], value=row["value"])
+                option.price_delta, option.sort_order = Decimal(str(row["price_delta"])), order
+                option.save()
+                keep.append(option.pk)
+        product.options.exclude(pk__in=keep).delete()
+        if not product.unit_variants:
+            product.unit_variants = True
+            product.save(update_fields=["unit_variants"])
+
+    def text_blocks(self, product: Product, blocks: list | None) -> None:
+        """Блоки «Описание» из раздела blocks: по заголовку обновить или создать, порядок — как в файле."""
+        for order, item in enumerate(blocks or [], 1):
+            block = product.content_blocks.filter(block_type=ProductContentBlock.BlockType.TEXT,
+                                                  title=item["title"]).first()
+            block = block or ProductContentBlock(product=product, block_type=ProductContentBlock.BlockType.TEXT,
+                                                 title=item["title"])
+            block.subtitle, block.body = item.get("subtitle", ""), item.get("body", "")
+            block.data, block.sort_order = item.get("data", []), order
+            if item.get("image"):
+                block.image.name = self.block_image(item["image"])
+            block.save()
+
+    def block_image(self, relative: str) -> str:
+        """Картинка блока из data/block-images/ в медиа как content/<путь>: один файл на все карточки, готовый WebP
+        кладётся как есть. При --dry-run файл не пишется."""
+        name = f"content/{relative}"
+        if not self.dry_run and not default_storage.exists(name):
+            with (BLOCK_IMAGES_DIR / relative).open("rb") as f:
+                saved = default_storage.save(name, File(f))
+            if saved != name:
+                raise CommandError(f"картинка блока легла не туда: {saved}")
+        return name
 
     def fitting_block(self, product: Product, text: dict) -> bool:
         """Блок «Подбор оптики»: текст из файла, логотип — тот же файл, что в таком блоке у другой лупы бренда.

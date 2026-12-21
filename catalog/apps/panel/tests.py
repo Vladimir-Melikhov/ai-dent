@@ -1461,3 +1461,49 @@ def test_mount_goes_to_panel_quote_then_invoice(client, microscope, settings, tm
     client.post("/docs/invoice/", {"buyer_type": "individual", "name": "Иванов Иван", "phone": "+7 900 123 45 67",
                                    "items": json.dumps(form), "deal_id": str(deal.pk)})
     assert [i.product_name for i in Order.objects.get().items.order_by("pk")] == [line["name"] for line in doc["lines"]]
+
+
+# --- установки GREEN DENT: обивка в КП и счёте из панели
+
+
+def test_unit_variant_in_panel_quote_and_invoice(client, settings, tmp_path):
+    """Менеджер выбирает обивку в строке: цена по прайсу — с доплатой, скидка от неё; название с вариантом в КП
+    и счёте; счёт по КП и правка КП сохраняют выбор. Чужие id — базовая обивка."""
+    import json
+
+    from apps.catalog.models import Brand, Category as ProductCategory, Product, ProductOption
+    from apps.chat.models import Quote
+
+    settings.MEDIA_ROOT = tmp_path
+    unit = Product.objects.create(
+        name="Установка GreenMED S300 с верхней подачей", brand=Brand.objects.create(name="GreenMED"),
+        category=ProductCategory.objects.create(name="Установки"), price=Decimal("384370"), unit_variants=True,
+    )
+    import re
+
+    base = ProductOption.objects.create(product=unit, name="Обивка", value="бесшовная обивка", price_delta=0,
+                                        sort_order=1)
+    soft = ProductOption.objects.create(product=unit, name="Обивка", value="мягкая обивка",
+                                        price_delta=Decimal("38020"), sort_order=2)
+    page = client.get("/docs/").content.decode()
+    listed = json.loads(re.search(r'<script id="doc-products" type="application/json">(.*?)</script>', page, re.S)[1])
+    assert next(p for p in listed if p["id"] == unit.pk)["variants"] == [{"name": "Обивка", "options": [
+        {"id": base.pk, "value": "бесшовная обивка", "delta": 0.0},
+        {"id": soft.pk, "value": "мягкая обивка", "delta": 38020.0}]}]
+
+    items = json.dumps([{"id": unit.pk, "qty": 1, "discount": "10", "options": [soft.pk]}])
+    client.post("/docs/quote/", {"name": "Клиент", "phone": "+7 900 123 45 67", "valid_days": "10", "items": items})
+    quote = Quote.objects.get()
+    line = quote.items[0]
+    assert line["name"] == "Установка GreenMED S300 с верхней подачей (мягкая обивка)"
+    assert line["list_price_rub"] == "422390.00" and line["unit_price_rub"] == "380151.00"
+    assert [o["id"] for o in line["options"]] == [soft.pk]
+    assert json.loads(services.quote_form(quote)["items"])[0]["options"] == [soft.pk]
+    deal = Deal.objects.get(quote=quote)
+    assert json.loads(services.invoice_form_from_quote(deal)["items"])[0]["options"] == [soft.pk]
+
+    client.post("/docs/invoice/", {"buyer_type": "individual", "name": "Иванов Иван", "phone": "+7 900 123 45 67",
+                                   "items": json.dumps([{"id": unit.pk, "qty": 1, "options": [999999]}])})
+    item = Order.objects.get().items.get(kind="product")
+    assert item.product_name == "Установка GreenMED S300 с верхней подачей (бесшовная обивка)"
+    assert item.unit_price == Decimal("384370.00") and item.selected_options[0]["value"] == "бесшовная обивка"

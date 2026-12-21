@@ -38,7 +38,6 @@ function readFilters() {
     brand: getElement("f-brand")?.value || "",
     price_min: getElement("f-price-min")?.value || "",
     price_max: getElement("f-price-max")?.value || "",
-    in_stock: getElement("f-instock")?.checked ? "true" : "",
     sort: getElement("f-sort")?.value || "priority",
     page: state.page,
   };
@@ -82,7 +81,7 @@ function syncSidebarFromSelect() {
 // «ничего не найдено». Есть ли товары в разделе, видно по второму запросу — только когда список пуст.
 async function emptyText(filters) {
   if (!filters.category) return "Ничего не найдено";
-  const narrowed = filters.q || filters.brand || filters.price_min || filters.price_max || filters.in_stock;
+  const narrowed = filters.q || filters.brand || filters.price_min || filters.price_max;
   if (!narrowed) return "Этот раздел скоро заработает";
   try {
     const all = await fetchProducts({ category: filters.category, page: 1 });
@@ -271,10 +270,6 @@ async function initFilters() {
         t = setTimeout(resetAndLoad, 400);
       });
     });
-
-    if (getElement("f-instock")) {
-      getElement("f-instock").addEventListener("change", resetAndLoad);
-    }
 
     const searchBtn = getElement("catalog-search-submit");
     if (searchBtn) {

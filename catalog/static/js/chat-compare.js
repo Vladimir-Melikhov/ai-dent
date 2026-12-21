@@ -59,8 +59,7 @@ export function rowsHTML(table, expanded = false) {
   const hit = products.findIndex(p => p.badge);
   const priceRow = {
     name: "Цена",
-    cells: products.map(p => `<b>${p.price_rub != null ? formatPrice(p.price_rub) : "по запросу"}</b>`
-      + (p.availability && p.availability !== "в наличии" ? `<small>${escapeHTML(p.availability)}</small>` : "")),
+    cells: products.map(p => `<b>${p.price_rub != null ? formatPrice(p.price_rub) : "по запросу"}</b>`),
   };
   const asRow = r => ({
     name: r.name,

@@ -551,19 +551,6 @@
     letter-spacing: -.02em;
   }
   
-  .chat-cards .product-card__stock {
-    font-size: 10px;
-    font-weight: 500;
-  }
-  
-  .chat-cards .product-card__stock--yes {
-    color: #2f9e6a;
-  }
-  
-  .chat-cards .product-card__stock--no {
-    color: #a3adb6;
-  }
-  
   .chat-cards .product-card__cart,
   .chat-compare .product-card__cart,
   .chat-loupe .product-card__cart {
@@ -1047,12 +1034,6 @@
     color: var(--text);
   }
 
-  .chat-order__under {
-    font-style: normal;
-    color: #697382;
-    white-space: nowrap;
-  }
-  
   .chat-order__total {
     padding-top: 6px;
     margin-top: 2px;

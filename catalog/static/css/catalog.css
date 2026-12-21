@@ -445,8 +445,7 @@
   grid-template-columns:
     minmax(190px, 1.1fr)
     minmax(190px, 1.1fr)
-    minmax(270px, 1.35fr)
-    160px;
+    minmax(270px, 1.35fr);
   align-items: center;
   column-gap: 34px;
   padding: 22px 28px 24px;
@@ -555,56 +554,6 @@
 .catalog-price__dash {
   color: #a2abb3;
   font-size: 12px;
-}
-
-.catalog-stock {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.catalog-stock input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.catalog-stock__row {
-  height: 43px;
-  display: flex;
-  align-items: center;
-}
-
-.catalog-toggle {
-  position: relative;
-  width: 44px;
-  height: 24px;
-  display: block;
-  border-radius: 20px;
-  background: #d7dde2;
-  cursor: pointer;
-  transition: background .2s ease;
-}
-
-.catalog-toggle span {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(0,0,0,.12);
-  transition: transform .2s ease;
-}
-
-.catalog-stock input:checked + .catalog-toggle {
-  background: #10171d;
-}
-
-.catalog-stock input:checked + .catalog-toggle span {
-  transform: translateX(20px);
 }
 
 .catalog-filters__advanced {
@@ -1029,20 +978,6 @@
   line-height: 1;
 }
 
-.product-card__stock {
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: .01em;
-}
-
-.product-card__stock--yes {
-  color: #2f9e6a;
-}
-
-.product-card__stock--no {
-  color: #a3adb6;
-}
-
 .product-card__cart {
   display: flex;
   align-items: center;
@@ -1191,13 +1126,9 @@
   }
 
   .catalog-filters {
-    grid-template-columns: 1fr 1fr 1.2fr 140px;
+    grid-template-columns: 1fr 1fr 1.2fr;
     row-gap: 16px;
     column-gap: 20px;
-  }
-
-  .catalog-stock {
-    grid-column: auto;
   }
 
   .catalog-results {
@@ -1373,18 +1304,6 @@
 
   .catalog-filter:nth-child(3) {
     grid-column: 1 / -1;
-  }
-
-  /* «Наличие» — отдельной строкой: подпись слева, переключатель справа */
-  .catalog-stock {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .catalog-stock__row {
-    height: auto;
   }
 
   .catalog-filter__label {

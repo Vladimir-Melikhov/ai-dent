@@ -1,0 +1,835 @@
+{
+ "about": "Цвета обивки установок GreenMED с сайта производителя green-med.ru (страницы units/*), 19.12.2026. Только для показа на карточке: на цену и корзину не влияют. Фото — catalog/static/img/greenmed/<адрес карточки>/<image>.webp",
+ "products": {
+  "greenmed-s200-verhnyaya-podacha": {
+   "default": "1-scarlet",
+   "sets": [
+    {
+     "upholstery": "бесшовная обивка",
+     "colors": [
+      {
+       "hex": "#46B2B4",
+       "image": "1-turquoise"
+      },
+      {
+       "hex": "#D9DADC",
+       "image": "1-lightgray"
+      },
+      {
+       "hex": "#97CA85",
+       "image": "1-palegreen"
+      },
+      {
+       "hex": "#80B5D5",
+       "image": "1-skyblue"
+      },
+      {
+       "hex": "#4886BF",
+       "image": "1-azure"
+      },
+      {
+       "hex": "#B0BF58",
+       "image": "1-limegreen"
+      },
+      {
+       "hex": "#923E58",
+       "image": "1-brickred"
+      },
+      {
+       "hex": "#DF343C",
+       "image": "1-scarlet"
+      },
+      {
+       "hex": "#EBB9C4",
+       "image": "1-pinklace"
+      },
+      {
+       "hex": "#D2CCC0",
+       "image": "1-almond"
+      }
+     ]
+    },
+    {
+     "upholstery": "мягкая обивка",
+     "colors": [
+      {
+       "hex": "#C8B8AB",
+       "image": "2-taupegray"
+      },
+      {
+       "hex": "#587B7F",
+       "image": "2-slategray"
+      },
+      {
+       "hex": "#2E8380",
+       "image": "2-seagreen"
+      },
+      {
+       "hex": "#60A9B8",
+       "image": "2-pelorous"
+      },
+      {
+       "hex": "#DA724D",
+       "image": "2-burntsienna"
+      },
+      {
+       "hex": "#59464C",
+       "image": "2-darkliver"
+      },
+      {
+       "hex": "#CD5A95",
+       "image": "2-hopbush"
+      },
+      {
+       "hex": "#A15B77",
+       "image": "2-oldrose"
+      },
+      {
+       "hex": "#89252F",
+       "image": "2-redwood"
+      },
+      {
+       "hex": "#886C9C",
+       "image": "2-operamauve"
+      },
+      {
+       "hex": "#8B8B97",
+       "image": "2-romansilver"
+      },
+      {
+       "hex": "#584D51",
+       "image": "2-davysgrey"
+      },
+      {
+       "hex": "#494F5D",
+       "image": "2-paynesgrey"
+      },
+      {
+       "hex": "#778AAA",
+       "image": "2-lightbluegray"
+      },
+      {
+       "hex": "#8DB600",
+       "image": "2-applegreen"
+      }
+     ]
+    }
+   ]
+  },
+  "greenmed-s200-nizhnyaya-podacha": {
+   "default": "1-scarlet",
+   "sets": [
+    {
+     "upholstery": "бесшовная обивка",
+     "colors": [
+      {
+       "hex": "#46B2B4",
+       "image": "1-turquoise"
+      },
+      {
+       "hex": "#D9DADC",
+       "image": "1-lightgray"
+      },
+      {
+       "hex": "#97CA85",
+       "image": "1-palegreen"
+      },
+      {
+       "hex": "#80B5D5",
+       "image": "1-skyblue"
+      },
+      {
+       "hex": "#4886BF",
+       "image": "1-azure"
+      },
+      {
+       "hex": "#B0BF58",
+       "image": "1-limegreen"
+      },
+      {
+       "hex": "#923E58",
+       "image": "1-brickred"
+      },
+      {
+       "hex": "#DF343C",
+       "image": "1-scarlet"
+      },
+      {
+       "hex": "#EBB9C4",
+       "image": "1-pinklace"
+      },
+      {
+       "hex": "#D2CCC0",
+       "image": "1-almond"
+      }
+     ]
+    },
+    {
+     "upholstery": "мягкая обивка",
+     "colors": [
+      {
+       "hex": "#C8B8AB",
+       "image": "2-taupegray"
+      },
+      {
+       "hex": "#587B7F",
+       "image": "2-slategray"
+      },
+      {
+       "hex": "#2E8380",
+       "image": "2-seagreen"
+      },
+      {
+       "hex": "#60A9B8",
+       "image": "2-pelorous"
+      },
+      {
+       "hex": "#DA724D",
+       "image": "2-burntsienna"
+      },
+      {
+       "hex": "#59464C",
+       "image": "2-darkliver"
+      },
+      {
+       "hex": "#CD5A95",
+       "image": "2-hopbush"
+      },
+      {
+       "hex": "#A15B77",
+       "image": "2-oldrose"
+      },
+      {
+       "hex": "#89252F",
+       "image": "2-redwood"
+      },
+      {
+       "hex": "#886C9C",
+       "image": "2-operamauve"
+      },
+      {
+       "hex": "#8B8B97",
+       "image": "2-romansilver"
+      },
+      {
+       "hex": "#584D51",
+       "image": "2-davysgrey"
+      },
+      {
+       "hex": "#494F5D",
+       "image": "2-paynesgrey"
+      },
+      {
+       "hex": "#778AAA",
+       "image": "2-lightbluegray"
+      },
+      {
+       "hex": "#8DB600",
+       "image": "2-applegreen"
+      }
+     ]
+    }
+   ]
+  },
+  "greenmed-s300-verhnyaya-podacha": {
+   "default": "1-scarlet",
+   "sets": [
+    {
+     "upholstery": "бесшовная обивка",
+     "colors": [
+      {
+       "hex": "#46B2B4",
+       "image": "1-turquoise"
+      },
+      {
+       "hex": "#D9DADC",
+       "image": "1-lightgray"
+      },
+      {
+       "hex": "#97CA85",
+       "image": "1-palegreen"
+      },
+      {
+       "hex": "#80B5D5",
+       "image": "1-skyblue"
+      },
+      {
+       "hex": "#4886BF",
+       "image": "1-azure"
+      },
+      {
+       "hex": "#B0BF58",
+       "image": "1-limegreen"
+      },
+      {
+       "hex": "#923E58",
+       "image": "1-brickred"
+      },
+      {
+       "hex": "#DF343C",
+       "image": "1-scarlet"
+      },
+      {
+       "hex": "#EBB9C4",
+       "image": "1-pinklace"
+      },
+      {
+       "hex": "#D2CCC0",
+       "image": "1-almond"
+      }
+     ]
+    },
+    {
+     "upholstery": "мягкая обивка",
+     "colors": [
+      {
+       "hex": "#C8B8AB",
+       "image": "2-taupegray"
+      },
+      {
+       "hex": "#587B7F",
+       "image": "2-slategray"
+      },
+      {
+       "hex": "#2E8380",
+       "image": "2-seagreen"
+      },
+      {
+       "hex": "#60A9B8",
+       "image": "2-pelorous"
+      },
+      {
+       "hex": "#DA724D",
+       "image": "2-burntsienna"
+      },
+      {
+       "hex": "#59464C",
+       "image": "2-darkliver"
+      },
+      {
+       "hex": "#CD5A95",
+       "image": "2-hopbush"
+      },
+      {
+       "hex": "#A15B77",
+       "image": "2-oldrose"
+      },
+      {
+       "hex": "#89252F",
+       "image": "2-redwood"
+      },
+      {
+       "hex": "#886C9C",
+       "image": "2-operamauve"
+      },
+      {
+       "hex": "#8B8B97",
+       "image": "2-romansilver"
+      },
+      {
+       "hex": "#584D51",
+       "image": "2-davysgrey"
+      },
+      {
+       "hex": "#494F5D",
+       "image": "2-paynesgrey"
+      },
+      {
+       "hex": "#778AAA",
+       "image": "2-lightbluegray"
+      },
+      {
+       "hex": "#8DB600",
+       "image": "2-applegreen"
+      }
+     ]
+    }
+   ]
+  },
+  "greenmed-s300-nizhnyaya-podacha": {
+   "default": "1-scarlet",
+   "sets": [
+    {
+     "upholstery": "бесшовная обивка",
+     "colors": [
+      {
+       "hex": "#46B2B4",
+       "image": "1-turquoise"
+      },
+      {
+       "hex": "#D9DADC",
+       "image": "1-lightgray"
+      },
+      {
+       "hex": "#97CA85",
+       "image": "1-palegreen"
+      },
+      {
+       "hex": "#80B5D5",
+       "image": "1-skyblue"
+      },
+      {
+       "hex": "#4886BF",
+       "image": "1-azure"
+      },
+      {
+       "hex": "#B0BF58",
+       "image": "1-limegreen"
+      },
+      {
+       "hex": "#923E58",
+       "image": "1-brickred"
+      },
+      {
+       "hex": "#DF343C",
+       "image": "1-scarlet"
+      },
+      {
+       "hex": "#EBB9C4",
+       "image": "1-pinklace"
+      },
+      {
+       "hex": "#D2CCC0",
+       "image": "1-almond"
+      }
+     ]
+    },
+    {
+     "upholstery": "мягкая обивка",
+     "colors": [
+      {
+       "hex": "#C8B8AB",
+       "image": "2-taupegray"
+      },
+      {
+       "hex": "#587B7F",
+       "image": "2-slategray"
+      },
+      {
+       "hex": "#2E8380",
+       "image": "2-seagreen"
+      },
+      {
+       "hex": "#60A9B8",
+       "image": "2-pelorous"
+      },
+      {
+       "hex": "#DA724D",
+       "image": "2-burntsienna"
+      },
+      {
+       "hex": "#59464C",
+       "image": "2-darkliver"
+      },
+      {
+       "hex": "#CD5A95",
+       "image": "2-hopbush"
+      },
+      {
+       "hex": "#A15B77",
+       "image": "2-oldrose"
+      },
+      {
+       "hex": "#89252F",
+       "image": "2-redwood"
+      },
+      {
+       "hex": "#886C9C",
+       "image": "2-operamauve"
+      },
+      {
+       "hex": "#8B8B97",
+       "image": "2-romansilver"
+      },
+      {
+       "hex": "#584D51",
+       "image": "2-davysgrey"
+      },
+      {
+       "hex": "#494F5D",
+       "image": "2-paynesgrey"
+      },
+      {
+       "hex": "#778AAA",
+       "image": "2-lightbluegray"
+      },
+      {
+       "hex": "#8DB600",
+       "image": "2-applegreen"
+      }
+     ]
+    }
+   ]
+  },
+  "greenmed-s300-colorful-verhnyaya-podacha": {
+   "default": "1-scarlet",
+   "sets": [
+    {
+     "upholstery": "бесшовная обивка",
+     "colors": [
+      {
+       "hex": "#46B2B4",
+       "image": "1-turquoise"
+      },
+      {
+       "hex": "#D9DADC",
+       "image": "1-lightgray"
+      },
+      {
+       "hex": "#97CA85",
+       "image": "1-palegreen"
+      },
+      {
+       "hex": "#80B5D5",
+       "image": "1-skyblue"
+      },
+      {
+       "hex": "#4886BF",
+       "image": "1-azure"
+      },
+      {
+       "hex": "#B0BF58",
+       "image": "1-limegreen"
+      },
+      {
+       "hex": "#923E58",
+       "image": "1-brickred"
+      },
+      {
+       "hex": "#DF343C",
+       "image": "1-scarlet"
+      },
+      {
+       "hex": "#EBB9C4",
+       "image": "1-pinklace"
+      },
+      {
+       "hex": "#D2CCC0",
+       "image": "1-almond"
+      }
+     ]
+    },
+    {
+     "upholstery": "мягкая обивка",
+     "colors": [
+      {
+       "hex": "#C8B8AB",
+       "image": "2-taupegray"
+      },
+      {
+       "hex": "#587B7F",
+       "image": "2-slategray"
+      },
+      {
+       "hex": "#2E8380",
+       "image": "2-seagreen"
+      },
+      {
+       "hex": "#60A9B8",
+       "image": "2-pelorous"
+      },
+      {
+       "hex": "#DA724D",
+       "image": "2-burntsienna"
+      },
+      {
+       "hex": "#59464C",
+       "image": "2-darkliver"
+      },
+      {
+       "hex": "#CD5A95",
+       "image": "2-hopbush"
+      },
+      {
+       "hex": "#A15B77",
+       "image": "2-oldrose"
+      },
+      {
+       "hex": "#89252F",
+       "image": "2-redwood"
+      },
+      {
+       "hex": "#886C9C",
+       "image": "2-operamauve"
+      },
+      {
+       "hex": "#8B8B97",
+       "image": "2-romansilver"
+      },
+      {
+       "hex": "#584D51",
+       "image": "2-davysgrey"
+      },
+      {
+       "hex": "#494F5D",
+       "image": "2-paynesgrey"
+      },
+      {
+       "hex": "#778AAA",
+       "image": "2-lightbluegray"
+      },
+      {
+       "hex": "#8DB600",
+       "image": "2-applegreen"
+      }
+     ]
+    }
+   ]
+  },
+  "greenmed-s300-colorful-nizhnyaya-podacha": {
+   "default": "1-scarlet",
+   "sets": [
+    {
+     "upholstery": "бесшовная обивка",
+     "colors": [
+      {
+       "hex": "#46B2B4",
+       "image": "1-turquoise"
+      },
+      {
+       "hex": "#D9DADC",
+       "image": "1-lightgray"
+      },
+      {
+       "hex": "#97CA85",
+       "image": "1-palegreen"
+      },
+      {
+       "hex": "#80B5D5",
+       "image": "1-skyblue"
+      },
+      {
+       "hex": "#4886BF",
+       "image": "1-azure"
+      },
+      {
+       "hex": "#B0BF58",
+       "image": "1-limegreen"
+      },
+      {
+       "hex": "#923E58",
+       "image": "1-brickred"
+      },
+      {
+       "hex": "#DF343C",
+       "image": "1-scarlet"
+      },
+      {
+       "hex": "#EBB9C4",
+       "image": "1-pinklace"
+      },
+      {
+       "hex": "#D2CCC0",
+       "image": "1-almond"
+      }
+     ]
+    },
+    {
+     "upholstery": "мягкая обивка",
+     "colors": [
+      {
+       "hex": "#C8B8AB",
+       "image": "2-taupegray"
+      },
+      {
+       "hex": "#587B7F",
+       "image": "2-slategray"
+      },
+      {
+       "hex": "#2E8380",
+       "image": "2-seagreen"
+      },
+      {
+       "hex": "#60A9B8",
+       "image": "2-pelorous"
+      },
+      {
+       "hex": "#DA724D",
+       "image": "2-burntsienna"
+      },
+      {
+       "hex": "#59464C",
+       "image": "2-darkliver"
+      },
+      {
+       "hex": "#CD5A95",
+       "image": "2-hopbush"
+      },
+      {
+       "hex": "#A15B77",
+       "image": "2-oldrose"
+      },
+      {
+       "hex": "#89252F",
+       "image": "2-redwood"
+      },
+      {
+       "hex": "#886C9C",
+       "image": "2-operamauve"
+      },
+      {
+       "hex": "#8B8B97",
+       "image": "2-romansilver"
+      },
+      {
+       "hex": "#584D51",
+       "image": "2-davysgrey"
+      },
+      {
+       "hex": "#494F5D",
+       "image": "2-paynesgrey"
+      },
+      {
+       "hex": "#778AAA",
+       "image": "2-lightbluegray"
+      },
+      {
+       "hex": "#8DB600",
+       "image": "2-applegreen"
+      }
+     ]
+    }
+   ]
+  },
+  "greenmed-s800-verhnyaya-podacha": {
+   "default": "2-paynesgrey",
+   "sets": [
+    {
+     "upholstery": "мягкая обивка",
+     "colors": [
+      {
+       "hex": "#C8B8AB",
+       "image": "2-taupegray"
+      },
+      {
+       "hex": "#587B7F",
+       "image": "2-slategray"
+      },
+      {
+       "hex": "#2E8380",
+       "image": "2-seagreen"
+      },
+      {
+       "hex": "#60A9B8",
+       "image": "2-pelorous"
+      },
+      {
+       "hex": "#DA724D",
+       "image": "2-burntsienna"
+      },
+      {
+       "hex": "#59464C",
+       "image": "2-darkliver"
+      },
+      {
+       "hex": "#CD5A95",
+       "image": "2-hopbush"
+      },
+      {
+       "hex": "#A15B77",
+       "image": "2-oldrose"
+      },
+      {
+       "hex": "#89252F",
+       "image": "2-redwood"
+      },
+      {
+       "hex": "#886C9C",
+       "image": "2-operamauve"
+      },
+      {
+       "hex": "#8B8B97",
+       "image": "2-romansilver"
+      },
+      {
+       "hex": "#584D51",
+       "image": "2-davysgrey"
+      },
+      {
+       "hex": "#494F5D",
+       "image": "2-paynesgrey"
+      },
+      {
+       "hex": "#778AAA",
+       "image": "2-lightbluegray"
+      },
+      {
+       "hex": "#8DB600",
+       "image": "2-applegreen"
+      }
+     ]
+    }
+   ]
+  },
+  "greenmed-s800-nizhnyaya-podacha": {
+   "default": "2-paynesgrey",
+   "sets": [
+    {
+     "upholstery": "мягкая обивка",
+     "colors": [
+      {
+       "hex": "#C8B8AB",
+       "image": "2-taupegray"
+      },
+      {
+       "hex": "#587B7F",
+       "image": "2-slategray"
+      },
+      {
+       "hex": "#2E8380",
+       "image": "2-seagreen"
+      },
+      {
+       "hex": "#60A9B8",
+       "image": "2-pelorous"
+      },
+      {
+       "hex": "#DA724D",
+       "image": "2-burntsienna"
+      },
+      {
+       "hex": "#59464C",
+       "image": "2-darkliver"
+      },
+      {
+       "hex": "#CD5A95",
+       "image": "2-hopbush"
+      },
+      {
+       "hex": "#A15B77",
+       "image": "2-oldrose"
+      },
+      {
+       "hex": "#89252F",
+       "image": "2-redwood"
+      },
+      {
+       "hex": "#886C9C",
+       "image": "2-operamauve"
+      },
+      {
+       "hex": "#8B8B97",
+       "image": "2-romansilver"
+      },
+      {
+       "hex": "#584D51",
+       "image": "2-davysgrey"
+      },
+      {
+       "hex": "#494F5D",
+       "image": "2-paynesgrey"
+      },
+      {
+       "hex": "#778AAA",
+       "image": "2-lightbluegray"
+      },
+      {
+       "hex": "#8DB600",
+       "image": "2-applegreen"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

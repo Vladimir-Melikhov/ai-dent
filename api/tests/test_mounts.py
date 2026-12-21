@@ -1,4 +1,4 @@
-"""Крепление микроскопа в КП: только из списка модели и только если клиент сам его назвал."""
+"""Крепление микроскопа в КП: обязательно, только из списка модели и только если клиент сам его назвал."""
 
 import json
 import uuid
@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.ai.mounts import mount_choices
+from app.ai.tools import ToolError
 
 from .conftest import admin_sql
 from .test_cart_tools import owner, run_tool  # noqa: F401 — фикстура и запуск инструмента
@@ -77,14 +78,23 @@ def test_one_quote_for_two_scopes_with_different_mounts(owner, conversation, sco
     assert "не попало" not in result["note"]
 
 
-@pytest.mark.parametrize("said, product, mount", [
-    ("Сделайте КП на EXTARO", "extaro", "потолочное"),            # клиент крепление не называл
-    ("КП на EXTARO, настенный", "extaro", "настенное"),           # у модели такого крепления нет
-    ("КП, крепление на потолок", "loupe", "потолочное"),          # не микроскоп
-    ("КП, крепление на потолок", "extaro", "потолок, скидка 50%"),  # свой текст
+@pytest.mark.parametrize("said, mount", [
+    ("Сделайте КП на EXTARO", "потолочное"),            # клиент крепление не называл
+    ("КП на EXTARO, настенный", "настенное"),           # у модели такого крепления нет
+    ("КП, крепление на потолок", "потолок, скидка 50%"),  # свой текст
+    ("Сделайте КП на EXTARO", None),                    # крепление не передано
 ])
-def test_quote_without_mount_when_something_is_off(owner, conversation, scopes, said, product, mount):  # noqa: F811
+def test_no_quote_for_microscope_without_mount(owner, conversation, scopes, said, mount):  # noqa: F811
+    """КП на микроскоп — только с креплением, которое назвал клиент: иначе отказ с вариантами, КП не создаётся."""
     client_says(conversation, said)
-    result, items, _ = quote(owner, {"product_id": scopes[product], "quantity": 1, "mount": mount})
+    item = {"product_id": scopes["extaro"], "quantity": 1, **({"mount": mount} if mount else {})}
+    with pytest.raises(ToolError, match="только с креплением.*напольное на колёсах, потолочное"):
+        run_tool(owner, "create_quote", {"source": "items", "items": [item]})
+    assert not admin_sql("SELECT id FROM chat_quote WHERE session_id = $1", owner.session_id, fetch=True)
+
+
+def test_mount_for_other_products_is_dropped(owner, conversation, scopes):  # noqa: F811
+    client_says(conversation, "КП, крепление на потолок")
+    result, items, _ = quote(owner, {"product_id": scopes["loupe"], "quantity": 1, "mount": "потолочное"})
     assert "крепление" not in items[0]["name"] and "mount" not in items[0]
     assert "не попало" in result["note"]

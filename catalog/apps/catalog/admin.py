@@ -29,7 +29,8 @@ class ProductImageInline(TabularInline):
 
 class ProductOptionInline(TabularInline):
     model = ProductOption
-    extra = 1
+    extra = 0
+    fields = ["name", "value", "price_delta", "sort_order"]
 
 
 LOUPE_REQUIRED = ["loupe_kind", "loupe_depth", "loupe_weight", "loupe_tilt", "loupe_vertical", "loupe_optics",
@@ -215,19 +216,20 @@ class ProductAdmin(ModelAdmin):
         "brand",
         "category",
         "price",
-        "stock_qty",
+        "is_top",
         "priority",
         "badge",
         "is_active",
     ]
-    list_editable = ["price", "stock_qty", "priority", "badge", "is_active"]
+    list_editable = ["price", "is_top", "priority", "badge", "is_active"]
     search_fields = ["name", "sku"]
     form = ProductForm
     list_filter = ["is_loupe", "brand", "category", "is_active"]
     fieldsets = [
         (None, {"fields": ["name", "brand", "category", "sku", "description"]}),
-        ("Цена и наличие", {"fields": ["price", "currency", "stock_qty"]}),
-        ("Показ в каталоге", {"fields": ["is_active", "priority", "badge"]}),
+        ("Цена", {"fields": ["price", "currency"]}),
+        ("Показ в каталоге", {"fields": ["is_active", "is_top", "priority", "badge"]}),
+        ("Установка GREEN DENT", {"fields": ["unit_variants"]}),
         ("Бинокулярная лупа", {"fields": [
             "is_loupe", "loupe_kind", "loupe_optics", "loupe_mount", "loupe_depth", "loupe_weight",
             "loupe_tilt", "loupe_vertical", "loupe_demo",

@@ -2,19 +2,25 @@ import math
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from ..config import get_settings
 from ..db.categories import tree_order, with_subcategories
 from ..db.engine import get_session
+from ..ai import variants
+from ..ai.cart import rate_on, to_rub
 from ..db.models import Brand, Category, Product
-from ..schemas.catalog import LoupeDemoOut, BrandOut, CategoryOut, ProductDetailOut, ProductListItemOut, ProductPageOut
+from ..schemas.catalog import (
+    BrandOut, CategoryOut, LoupeDemoOut, ProductDetailOut, ProductListItemOut, ProductPageOut, VariantGroupOut,
+    VariantOptionOut,
+)
 
 router = APIRouter(prefix="/api/catalog", tags=["catalog"])
 
 SortOption = Literal["priority", "price_asc", "price_desc", "new"]
+TopCategory = aliased(Category)
 
 
 def _apply_filters(
@@ -23,7 +29,6 @@ def _apply_filters(
     brand: str | None,
     price_min: float | None,
     price_max: float | None,
-    in_stock: bool | None,
     q: str | None,
 ) -> Select:
     stmt = stmt.where(Product.is_active.is_(True))
@@ -37,8 +42,6 @@ def _apply_filters(
         stmt = stmt.where(Product.price_rub >= price_min)
     if price_max is not None:
         stmt = stmt.where(Product.price_rub <= price_max)
-    if in_stock:
-        stmt = stmt.where(Product.stock_qty > 0)
     if q:
         stmt = stmt.where(Product.name.ilike(f"%{q}%"))
     return stmt
@@ -51,7 +54,6 @@ async def list_products(
     brand: str | None = Query(None, description="slug бренда"),
     price_min: float | None = Query(None, ge=0),
     price_max: float | None = Query(None, ge=0),
-    in_stock: bool | None = Query(None),
     q: str | None = Query(None, max_length=200, description="поиск по названию"),
     sort: SortOption = Query("priority"),
     page: int = Query(1, ge=1),
@@ -61,7 +63,7 @@ async def list_products(
     effective_page_size = min(page_size or settings.default_page_size, settings.max_page_size)
 
     count_stmt = _apply_filters(
-        select(func.count(Product.id)), category, brand, price_min, price_max, in_stock, q
+        select(func.count(Product.id)), category, brand, price_min, price_max, q
     )
     total = (await session.execute(count_stmt)).scalar_one()
 
@@ -71,7 +73,7 @@ async def list_products(
             selectinload(Product.brand),
             selectinload(Product.images),
         ),
-        category, brand, price_min, price_max, in_stock, q,
+        category, brand, price_min, price_max, q,
     )
 
     if sort == "price_asc":
@@ -81,7 +83,20 @@ async def list_products(
     elif sort == "new":
         data_stmt = data_stmt.order_by(Product.created_at.desc())
     else:
-        data_stmt = data_stmt.order_by(Product.priority.desc(), Product.name.asc())
+        # По умолчанию — разделами в порядке каталога (верхняя категория, под ней её подкатегории), внутри раздела —
+        # «Приоритет» товара, потом название. Так и общий список, и поиск по всем разделам начинаются с оптики
+        data_stmt = (
+            data_stmt.join(Product.category)
+            .outerjoin(TopCategory, TopCategory.id == Category.parent_id)
+            .order_by(
+                func.coalesce(TopCategory.sort_order, Category.sort_order),
+                func.coalesce(TopCategory.name, Category.name),
+                case((Category.parent_id.is_(None), -1), else_=Category.sort_order),
+                Category.name,
+                Product.priority.desc(),
+                Product.name.asc(),
+            )
+        )
 
     data_stmt = data_stmt.offset((page - 1) * effective_page_size).limit(effective_page_size)
     products = (await session.execute(data_stmt)).scalars().all()
@@ -112,9 +127,21 @@ async def get_product(slug: str, session: AsyncSession = Depends(get_session)):
     if product is None:
         raise HTTPException(status_code=404, detail="Товар не найден")
     out = ProductDetailOut.model_validate(product)
+    if product.unit_variants and product.options:
+        out.variants = await variant_groups(session, product)
     if product.is_loupe and product.loupe_demo:
         out.loupe_showcase = await loupe_demo(session)
     return out
+
+
+async def variant_groups(session: AsyncSession, product: Product) -> list[VariantGroupOut]:
+    """Подача и обивка установки GREEN DENT с доплатой в рублях — той же, что попадёт в корзину и счёт."""
+    rate = await rate_on(session, product.currency)
+    if rate is None:
+        return []
+    return [VariantGroupOut(name=name, options=[
+        VariantOptionOut(id=o.id, value=o.value, price_delta_rub=to_rub(o.price_delta, rate)) for o in rows])
+        for name, rows in variants.groups(product.options).items()]
 
 
 async def loupe_demo(session: AsyncSession) -> LoupeDemoOut | None:

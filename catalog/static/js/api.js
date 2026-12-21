@@ -154,7 +154,8 @@ async function loadCartState() {
     (data.items || []).forEach(item => {
       const productId = Number(item.product_id);
 
-      if (!Number.isNaN(productId)) {
+      // Установка GREEN DENT: кнопка в каталоге ведёт только строку базового варианта
+      if (!Number.isNaN(productId) && item.base !== false) {
         cartState.set(productId, {
           quantity: Number(item.quantity) || 0,
           itemId: Number(item.id),
@@ -263,12 +264,8 @@ function updateAllCartControls() {
 
 export function productCard(p) {
 
-  const badge =
-    p.priority >= 10
-      ? '<span class="product-card__badge">Топ продаж</span>'
-      : p.priority >= 5
-      ? '<span class="product-card__badge">Новинка</span>'
-      : "";
+  // Значок — только по галочке «Топ продаж» в админке
+  const badge = p.is_top ? '<span class="product-card__badge">Топ продаж</span>' : "";
 
 
   const img = p.primary_image_path
@@ -282,17 +279,6 @@ export function productCard(p) {
     `
     : "";
 
-
-  const stockClass =
-    p.stock_qty > 0
-      ? "product-card__stock--yes"
-      : "product-card__stock--no";
-
-
-  const stockText =
-    p.stock_qty > 0
-      ? "В наличии"
-      : "Под заказ";
 
 
   const cartItem = getCartItem(p.id);
@@ -403,10 +389,6 @@ export function productCard(p) {
           <div class="product-card__footer">
 
             ${priceHTML(p)}
-
-            <span class="product-card__stock ${stockClass}">
-              ${stockText}
-            </span>
 
           </div>
 
@@ -617,7 +599,7 @@ export function bindCartButtons() {
               const cartItem =
                 (cartData.items || []).find(
                   item =>
-                    Number(item.product_id) === productId
+                    Number(item.product_id) === productId && item.base !== false
                 );
 
 

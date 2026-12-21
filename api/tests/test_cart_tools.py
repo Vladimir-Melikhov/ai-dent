@@ -52,11 +52,11 @@ def test_set_item_is_idempotent_and_zero_removes(owner, conversation, catalog):
     assert cart_rows(conversation) == []
 
 
-def test_out_of_stock_allowed_with_delivery_note(owner, catalog):
-    """«Под заказ» можно положить — агент предупреждает о сроке поставки."""
+def test_zero_stock_goes_to_cart_without_availability(owner, catalog):
+    """Наличия нет: товар с нулевым остатком кладётся как любой, без «под заказ» и предупреждения о сроке."""
     result = run_tool(owner, "cart_set_item", {"product_id": catalog["pico"], "quantity": 1}).result
-    assert result["items"][0]["availability"] == "под заказ"
-    assert "срок" in result["note"]
+    assert result["items"][0]["product_id"] == catalog["pico"] and "availability" not in result["items"][0]
+    assert "срок" not in result.get("note", "")
 
 
 def test_rules_match_storefront(owner, catalog):

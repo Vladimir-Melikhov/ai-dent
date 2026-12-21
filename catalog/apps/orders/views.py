@@ -16,8 +16,10 @@ from apps.catalog.models import Product
 from apps.catalog.mounts import mount_choices
 from .models import MAX_ITEM_QUANTITY, CartItem, Order, OrderStatusHistory
 from .services import (
-    CartChanged, CartInvalid, cart_item_allowed, cart_lines, cart_total, cart_version, create_order_from_cart,
-    has_foreign_currency, invoice_available, invoice_path, pay_link_available, valid_inn,
+    CartChanged, CartInvalid, cart_item_allowed, cart_lines, cart_total, cart_variant, cart_version,
+    create_order_from_cart, has_foreign_currency, invoice_available, invoice_path, line_is_base, line_name,
+    line_variant, pay_link_available,
+    valid_inn,
 )
 from .emails import send_order_email
 from .telegram import send_order_telegram
@@ -83,14 +85,16 @@ def cart_add(request):
     product = Product.objects.filter(id=product_id, is_active=True).first()
     if product is None:
         return JsonResponse({"error": "Товар не найден"}, status=404)
-    # Правило допуска одно для витрины и агента; остаток не проверяется — «под заказ» можно
+    # Правило допуска одно для витрины и агента; наличия на сайте нет, остаток не проверяется
     reason = cart_item_allowed(product)
     if reason:
         return _bad_request(f"Нельзя добавить в корзину: {reason}")
 
     owner = get_owner_filter(request, create=True)
+    # Установка GREEN DENT: каждый набор вариантов — своя строка; без option_ids — базовый вариант
+    variant, selected = cart_variant(product, data.get("option_ids"))
     item, created = CartItem.objects.get_or_create(
-        **owner, product_id=product_id, defaults={"quantity": quantity}
+        **owner, product_id=product_id, variant=variant, defaults={"quantity": quantity, "selected_options": selected}
     )
     if not created:
         if item.quantity + quantity > MAX_ITEM_QUANTITY:
@@ -110,18 +114,21 @@ def cart_list(request):
         result.append({
             "id": line.item.id,
             "product_id": p.id,
-            "name": p.name,
+            "name": line_name(p, line.options),  # у установки GREEN DENT — с вариантом в скобках
             "brand": p.brand.name,
             # Цена за единицу в рублях — по единой формуле, та же, что попадёт в заказ
             "price": float(line.unit_price) if line.unit_price is not None else None,
             "currency": p.currency,
             "quantity": line.item.quantity,
             "line_total": float(line.line_total) if line.line_total is not None else None,
-            "under_order": p.stock_qty <= 0,
             "image": img.image.url if img else None,
             "slug": p.slug,
             "loupe": p.loupe_data(),
             "mounts": mount_choices(p),  # крепление микроскопа для формы заказа; у остальных пусто
+            # Установка GREEN DENT: выбранный вариант; у остальных товаров пусто
+            "variant": line_variant(p, line.options),
+            "option_ids": [o.id for o in line.options] if p.unit_variants else [],
+            "base": line_is_base(p, line.options),
         })
     return JsonResponse({
         "items": result,
@@ -436,7 +443,7 @@ def chat_order(request):
     try:
         order = create_order_from_cart(
             owner, fields, Order.CreatedBy.AI, version, conversation=conversation, loupe=data.get("loupe") or {},
-            mounts=data.get("mounts") if isinstance(data.get("mounts"), dict) else None,
+            mounts=data.get("mounts") if isinstance(data.get("mounts"), dict) else {},  # из чата крепление обязательно
             actor=OrderStatusHistory.Actor.AI, actor_user=request.user if request.user.is_authenticated else None,
         )
     except CartChanged:

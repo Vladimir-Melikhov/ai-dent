@@ -338,7 +338,7 @@ if (root) {
       sync();
     }
 
-    // Крепление микроскопа: id товара → [крепление каждой штуки]; пусто — уточнит менеджер
+    // Крепление микроскопа: id товара → [крепление каждой штуки]; обязательно — без него заказ не уходит
     const mountChoice = {};
     const MOUNT_SELECTS = 10; // больше штук — одно крепление на все
     const mountBox = form.querySelector(".chat-order__mounts");
@@ -361,8 +361,8 @@ if (root) {
           const label = `${i.name} — крепление${n === "all" ? "" : `, ${n + 1}-й`}`;
           const chosen = list[n === "all" ? 0 : n];
           return `<label class="chat-order__mount"><span>${escapeHTML(label)}</span>
-            <select class="chat-form__input" data-pid="${i.product_id}" data-n="${n}">
-              <option value="">Уточнит менеджер</option>${i.mounts.map(m =>
+            <select class="chat-form__input" data-pid="${i.product_id}" data-n="${n}" required>
+              <option value="" disabled${chosen ? "" : " selected"}>Выберите крепление</option>${i.mounts.map(m =>
                 `<option value="${escapeHTML(m)}"${m === chosen ? " selected" : ""}>${escapeHTML(m[0].toUpperCase() + m.slice(1))}</option>`).join("")}
             </select></label>`;
         }).join("");
@@ -394,7 +394,7 @@ if (root) {
         }
         // Лупы убрали из корзины — шаг параметров не нужен
         box.innerHTML = data.items.map(i => `
-          <div class="chat-order__line"><span>${escapeHTML(i.name)} × ${i.quantity}${i.under_order ? ' <em class="chat-order__under">под заказ</em>' : ""}</span>
+          <div class="chat-order__line"><span>${escapeHTML(i.name)} × ${i.quantity}</span>
           <span>${i.line_total != null ? formatPrice(i.line_total) : "—"}</span></div>`).join("")
           + `<div class="chat-order__line chat-order__total"><span>Итого</span><span>${formatPrice(data.total)}</span></div>`;
         form.querySelector(".chat-order__note").hidden = !data.has_foreign_currency;
@@ -426,6 +426,7 @@ if (root) {
       if (digits.length !== 10) { error.textContent = "Введите телефон полностью"; return; }
       if (!f.delivery_city.value.trim()) { error.textContent = "Укажите город доставки"; return; }
       if (!f.consent.checked || !f.terms.checked) { error.textContent = "Подтвердите согласие и условия соглашения"; return; }
+      if (Object.values(mountChoice).some(list => list.some(m => !m))) { error.textContent = "Выберите крепление микроскопа"; return; }
       error.textContent = "";
       submit.disabled = true;
       const body = { buyer_type: type, contact_phone: "+7" + digits, consent: true, cart_version: version, loupe: {}, mounts: mountChoice,
@@ -583,7 +584,7 @@ if (root) {
         items.map((t, i) => `<button type="button" data-i="${i}">${escapeHTML(t)}</button>`).join("")}</div>`;
     el.innerHTML = `
       <div class="chat-loupe__head"><div class="chat-loupe__name">${name}</div>${kind}</div>
-      <div class="chat-loupe__meta">${price} · ${escapeHTML(p.availability)}</div>
+      <div class="chat-loupe__meta">${price}</div>
       ${options.length > 1 ? seg(options.map(o => o.zoom), "zoom", "Увеличение")
         : `<div class="chat-loupe__label">Увеличение</div><div class="chat-loupe__fixed">${escapeHTML(options[0].zoom)}</div>`}
       ${options.some(o => o.field) ? `<div class="chat-loupe__view">Поле обзора — <b></b></div>` : ""}

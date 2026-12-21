@@ -78,7 +78,6 @@ function getCookie(name) {
           <div class="drawer-item__brand">${escapeHTML(it.brand)}</div>
           <div class="drawer-item__name">${escapeHTML(it.name)}</div>
           <div class="drawer-item__price">${fmt(it.price)}</div>
-          ${it.under_order ? '<div class="drawer-item__order">Под заказ</div>' : ""}
         </div>
         <div class="drawer-item__controls">
           <button class="qty-btn" data-act="dec" type="button">−</button>
@@ -210,8 +209,11 @@ function getCookie(name) {
 
   window.updateCartBadge = updateBadge;
   
-  window.addToCart = async function (productId, quantity = 1) {
-    const data = await post("/cart/add/", { product_id: productId, quantity });
+  // optionIds — варианты установки GREEN DENT со страницы товара; без них — базовый вариант
+  window.addToCart = async function (productId, quantity = 1, optionIds = null) {
+    const body = { product_id: productId, quantity };
+    if (Array.isArray(optionIds) && optionIds.length) body.option_ids = optionIds;
+    const data = await post("/cart/add/", body);
     if (data.error) throw new Error(data.error);
     updateBadge(data.count);
   };

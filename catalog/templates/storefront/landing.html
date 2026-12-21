@@ -228,6 +228,62 @@
 
 
 <!-- ============================================================
+     НАКОНЕЧНИКИ
+     ============================================================ -->
+
+<section
+     class="cat-section cat-section--feature"
+     data-category="nakonechniki"
+   >
+   
+     <div class="cat-panel cat-panel--feature">
+   
+       <!-- Световые линии -->
+       <div class="optics-light optics-light--one" aria-hidden="true"></div>
+       <div class="optics-light optics-light--two" aria-hidden="true"></div>
+       <div class="optics-light optics-light--three" aria-hidden="true"></div>
+   
+       <div class="optics-content">
+   
+         <div class="optics-copy">
+           <div class="optics-eyebrow">
+             СКОРОСТЬ. НАДЕЖНОСТЬ. ЭРГОНОМИКА.
+           </div>
+           <h3 class="optics-heading">
+             Наконечники
+           </h3>
+           <p class="optics-description">
+             Японские наконечники и приборы NSK
+             для терапии, хирургии, эндодонтии и профгигиены.
+           </p>
+           <a href="{% url 'storefront:catalog' %}?category=nakonechniki" class="optics-button">
+             <span>Перейти к категории</span>
+             <span class="optics-button__arrow">→</span>
+           </a>
+         </div>
+   
+         <div class="optics-product" aria-hidden="true">
+           <img src="{% static 'img/nsk.webp' %}" alt="" loading="lazy" decoding="async">
+         </div>
+   
+         <div class="optics-side">
+           <div class="optics-side__line"></div>
+           <div class="optics-side__title">Решения</div>
+           <a href="{% url 'storefront:catalog' %}?category=turbinnye" class="optics-side__item">Турбинные</a>
+           <a href="{% url 'storefront:catalog' %}?category=uglovye" class="optics-side__item">Угловые</a>
+           <a href="{% url 'storefront:catalog' %}?category=pryamye" class="optics-side__item">Прямые</a>
+           <a href="{% url 'storefront:catalog' %}?category=nakonechniki&q=хирургический" class="optics-side__item">Хирургические</a>
+           <a href="{% url 'storefront:catalog' %}?category=pribory" class="optics-side__item">Приборы NSK</a>
+         </div>
+   
+       </div>
+   
+     </div>
+   
+   </section>
+
+
+<!-- ============================================================
      ЦИФРОВОЕ ОБОРУДОВАНИЕ
      ============================================================ -->
 
@@ -308,8 +364,8 @@
              Установки
            </h3>
            <p class="optics-description">
-             Современные стоматологические установки
-             для комфорта врача и пациента.
+             Установки GreenMED с верхней или нижней подачей
+             и Sirona Intego с влажной или сухой аспирацией.
            </p>
            <a href="{% url 'storefront:catalog' %}?category=ustanovki" class="optics-button">
              <span>Перейти к категории</span>
@@ -324,65 +380,10 @@
          <div class="optics-side">
            <div class="optics-side__line"></div>
            <div class="optics-side__title">Решения</div>
-           <a href="{% url 'storefront:catalog' %}?category=ustanovki" class="optics-side__item">Стандарт</a>
-           <a href="{% url 'storefront:catalog' %}?category=ustanovki&q=влажной" class="optics-side__item">Влажная аспирация</a>
-           <a href="{% url 'storefront:catalog' %}?category=ustanovki&q=сухой" class="optics-side__item">Сухая аспирация</a>
-         </div>
-   
-       </div>
-   
-     </div>
-   
-   </section>
-
-
-<!-- ============================================================
-     НАКОНЕЧНИКИ
-     ============================================================ -->
-
-<section
-     class="cat-section cat-section--feature"
-     data-category="nakonechniki"
-   >
-   
-     <div class="cat-panel cat-panel--feature">
-   
-       <!-- Световые линии -->
-       <div class="optics-light optics-light--one" aria-hidden="true"></div>
-       <div class="optics-light optics-light--two" aria-hidden="true"></div>
-       <div class="optics-light optics-light--three" aria-hidden="true"></div>
-   
-       <div class="optics-content">
-   
-         <div class="optics-copy">
-           <div class="optics-eyebrow">
-             СКОРОСТЬ. НАДЕЖНОСТЬ. ЭРГОНОМИКА.
-           </div>
-           <h3 class="optics-heading">
-             Наконечники
-           </h3>
-           <p class="optics-description">
-             Надежные наконечники для препарирования
-             и эндодонтии с безупречной эргономикой.
-           </p>
-           <a href="{% url 'storefront:catalog' %}?category=nakonechniki" class="optics-button">
-             <span>Перейти к категории</span>
-             <span class="optics-button__arrow">→</span>
-           </a>
-         </div>
-   
-         <div class="optics-product" aria-hidden="true">
-           <img src="{% static 'img/nsk.webp' %}" alt="" loading="lazy" decoding="async">
-         </div>
-   
-         <div class="optics-side">
-           <div class="optics-side__line"></div>
-           <div class="optics-side__title">Решения</div>
-           <div class="optics-side__soon">Скоро появятся</div>
-           <a href="{% url 'storefront:catalog' %}?category=nakonechniki&q=турбинные" class="optics-side__item">Турбинные</a>
-           <a href="{% url 'storefront:catalog' %}?category=nakonechniki&q=понижающие" class="optics-side__item">Понижающие</a>
-           <a href="{% url 'storefront:catalog' %}?category=nakonechniki&q=хирургические" class="optics-side__item">Хирургические</a>
-           <a href="{% url 'storefront:catalog' %}?category=nakonechniki&q=аксессуары" class="optics-side__item">Аксессуары</a>
+           <a href="{% url 'storefront:catalog' %}?category=ustanovki&q=GreenMED" class="optics-side__item">GreenMED</a>
+           <a href="{% url 'storefront:catalog' %}?category=ustanovki&q=верхней" class="optics-side__item">Верхняя подача</a>
+           <a href="{% url 'storefront:catalog' %}?category=ustanovki&q=нижней" class="optics-side__item">Нижняя подача</a>
+           <a href="{% url 'storefront:catalog' %}?category=ustanovki&q=Intego" class="optics-side__item">Sirona Intego</a>
          </div>
    
        </div>

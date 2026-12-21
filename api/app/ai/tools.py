@@ -21,7 +21,7 @@ from ..chat.owner import Owner
 from ..db.categories import with_subcategories
 from ..db.models import Brand, Category, Conversation, Message, Product, Quote
 from ..schemas.catalog import ProductListItemOut
-from . import cart, mounts
+from . import cart, mounts, variants
 from .masking import mask_pii
 
 MAX_CHARACTERISTICS = 6
@@ -88,7 +88,6 @@ def brief(product: Product) -> dict:
         "brand": product.brand.name,
         "category": product.category.name,
         "price_rub": money(product.price_rub),
-        "availability": "в наличии" if product.stock_qty > 0 else "под заказ",
         "characteristics": key_characteristics(product.characteristics),
     }
     if product.currency != "RUB":
@@ -99,11 +98,29 @@ def brief(product: Product) -> dict:
         data["loupe_options"] = "есть: блок выбора show_loupe — только когда клиент просит оформить или купить"
     if choices := mounts.mount_choices(product):
         data["mounts"] = choices
+    if product.unit_variants and product.options:
+        data["variants"] = variant_view(product)
     return data
+
+
+def variant_view(product: Product) -> dict:
+    """Установка GREEN DENT: что выбирают, варианты с доплатой; price_rub — за первые (базовые) варианты."""
+    return {
+        "groups": [{"name": name, "options": [{"id": o.id, "value": o.value, "surcharge_rub": money(o.price_delta)}
+                                              for o in rows]}
+                   for name, rows in variants.groups(product.options).items()],
+        "note": VARIANTS_NOTE,
+    }
+
+
+VARIANTS_NOTE = ("price_rub — за первый вариант в каждой группе; другой вариант — с доплатой surcharge_rub. "
+                 "Уточни у клиента и передай id выбранного в option_ids в cart_set_item или create_quote; "
+                 "не уточнил — ничего не передавай, будет первый вариант")
 
 
 def _with_relations(stmt):
     return stmt.options(selectinload(Product.brand), selectinload(Product.category), selectinload(Product.images),
+                          selectinload(Product.options),
                           selectinload(Product.loupe_options), selectinload(Product.loupe_distances),
                           selectinload(Product.loupe_ipds))
 
@@ -133,8 +150,7 @@ def comparison_table(products: list[Product]) -> dict:
     return {
         "products": [
             {"id": p.id, "slug": p.slug, "name": p.name, "brand": p.brand.name, "country": p.brand.country or "",
-             "price_rub": money(p.price_rub),
-             "availability": "в наличии" if p.stock_qty > 0 else "под заказ"}
+             "price_rub": money(p.price_rub)}
             for p in products
         ],
         "rows": [
@@ -391,8 +407,7 @@ def loupe_view(product: Product) -> dict | None:
     individual = product.loupe_kind == "individual"
     return {
         "product": {"id": product.id, "slug": product.slug, "name": product.name, "brand": product.brand.name,
-                    "price_rub": money(product.price_rub),
-                    "availability": "в наличии" if product.stock_qty > 0 else "под заказ"},
+                    "price_rub": money(product.price_rub)},
         "kind": product.loupe_kind or None,
         "options": [{"zoom": o.zoom, **({"field": measure_text(o.field_of_view.strip(), "мм")}
                                         if (o.field_of_view or "").strip() else {})}
@@ -508,7 +523,6 @@ class SearchArgs(Args):
     brand: str | None = Field(default=None, max_length=120)
     price_min: float | None = Field(default=None, ge=0)
     price_max: float | None = Field(default=None, ge=0)
-    in_stock_only: bool = False
     sort: Literal["relevance", "price_asc", "price_desc"] = "relevance"
     limit: int = Field(default=5, ge=1, le=10)
 
@@ -532,8 +546,6 @@ async def run_search(ctx: ToolContext, args: SearchArgs) -> ToolOutput:
         base = base.where(Product.price_rub >= args.price_min)
     if args.price_max is not None:
         base = base.where(Product.price_rub <= args.price_max)
-    if args.in_stock_only:
-        base = base.where(Product.stock_qty > 0)
 
     haystack = func.concat_ws(
         " ", Product.name, func.coalesce(Product.sku, ""), Brand.name, Category.name,
@@ -683,12 +695,14 @@ class EmptyArgs(Args):
 class CartSetArgs(Args):
     product_id: int
     quantity: int = Field(ge=0, le=999)
+    option_ids: list[int] | None = Field(default=None, max_length=5)
 
 
 class QuoteItem(Args):
     product_id: int
     quantity: int = Field(ge=1, le=999)
     mount: str | None = Field(default=None, max_length=100)
+    option_ids: list[int] | None = Field(default=None, max_length=5)
 
 
 class QuoteArgs(Args):
@@ -708,11 +722,40 @@ async def run_get_cart(ctx: ToolContext, args: EmptyArgs) -> ToolOutput:
     return ToolOutput(await cart.cart_summary(ctx.session, ctx.owner))
 
 
+async def said_options(ctx: ToolContext, product_id: int, option_ids: list[int] | None) -> tuple[list[int] | None, bool]:
+    """Варианты установки GREEN DENT — только те, что клиент назвал сам: базовый вариант группы проходит всегда,
+    вариант с доплатой — если его слово есть в репликах клиента. Возвращает (id, что-то отброшено)."""
+    if not option_ids:
+        return option_ids, False
+    product = await ctx.session.get(Product, product_id, options=[selectinload(Product.options)])
+    if product is None or not product.unit_variants:
+        return None, False
+    base = {o.id for o in variants.pick(product.options)}
+    said = await client_words(ctx)
+    keep = [o.id for o in product.options if o.id in option_ids
+            and (o.id in base or re.search(variant_stem(o.value), said))]
+    return keep, len(keep) < len(set(option_ids) & {o.id for o in product.options})
+
+
+def variant_stem(value: str) -> str:
+    """«мягкая обивка» → «мягк»: основа первого слова, чтобы «мягкую», «мягкой» тоже считались."""
+    word = value.lower().replace("ё", "е").split()[0]
+    return re.escape(word[:-2] if len(word) > 4 else word)
+
+
+VARIANT_DROPPED = (". Вариант с доплатой не попал: клиент его не называл, стоит базовый. Не говори, что он выбран — "
+                   "спроси клиента, какой вариант ему нужен")
+
+
 async def run_cart_set(ctx: ToolContext, args: CartSetArgs) -> ToolOutput:
-    error = await cart.set_quantity(ctx.session, ctx.owner, args.product_id, args.quantity)
+    option_ids, dropped = await said_options(ctx, args.product_id, args.option_ids)
+    error = await cart.set_quantity(ctx.session, ctx.owner, args.product_id, args.quantity, option_ids)
     if error:
         raise ToolError(error)
-    return ToolOutput(await cart.cart_summary(ctx.session, ctx.owner), cart_changed=True)
+    summary = await cart.cart_summary(ctx.session, ctx.owner)
+    if dropped:
+        summary["note"] = (summary.get("note", "") + VARIANT_DROPPED).lstrip(". ")
+    return ToolOutput(summary, cart_changed=True)
 
 
 MOUNT_DROPPED = (". Крепление в КП не попало: клиент его не называл или у этой модели такого нет. Не говори, что оно "
@@ -738,12 +781,17 @@ async def run_create_quote(ctx: ToolContext, args: QuoteArgs) -> ToolOutput:
         if not args.items:
             raise ToolError("для source=items нужен список items")
         said = await client_words(ctx) if any(i.mount for i in args.items) else ""
-        positions = [(i.product_id, i.quantity,
-                      i.mount if i.mount in MOUNT_WORDS and re.search(MOUNT_WORDS[i.mount], said) else "")
-                     for i in args.items]
+        positions, variant_dropped = [], False
+        for i in args.items:
+            option_ids, dropped = await said_options(ctx, i.product_id, i.option_ids)
+            variant_dropped = variant_dropped or dropped
+            positions.append((i.product_id, i.quantity,
+                              i.mount if i.mount in MOUNT_WORDS and re.search(MOUNT_WORDS[i.mount], said) else "",
+                              option_ids))
     else:
+        variant_dropped = False
         summary = await cart.cart_summary(ctx.session, ctx.owner)
-        positions = [(i["product_id"], i["quantity"], "") for i in summary["items"]]
+        positions = [(i["product_id"], i["quantity"], "", i.get("option_ids")) for i in summary["items"]]
         if not positions:
             raise ToolError("корзина пуста — сначала добавь товары или передай список items")
     try:
@@ -755,7 +803,8 @@ async def run_create_quote(ctx: ToolContext, args: QuoteArgs) -> ToolOutput:
         {"number": quote.number, "total_rub": cart.money(quote.total), "valid_until": quote.valid_until.isoformat(),
          "items": [{"name": i["name"], "quantity": i["quantity"], "unit_price_rub": float(i["unit_price_rub"])}
                    for i in quote.items],
-         "note": "КП показано клиенту карточкой со ссылкой на PDF; это не счёт" + (MOUNT_DROPPED if dropped else "")},
+         "note": "КП показано клиенту карточкой со ссылкой на PDF; это не счёт" + (MOUNT_DROPPED if dropped else "")
+                 + (VARIANT_DROPPED if variant_dropped else "")},
         widget={"widget": "quote", "quote_id": str(quote.id)},
     )
 
@@ -810,7 +859,6 @@ TOOLS: list[Tool] = [
             "brand": {"type": "string"},
             "price_min": {"type": "number", "description": "Минимальная цена, ₽"},
             "price_max": {"type": "number", "description": "Максимальная цена, ₽"},
-            "in_stock_only": {"type": "boolean"},
             "sort": {"type": "string", "enum": ["relevance", "price_asc", "price_desc"]},
             "limit": {"type": "integer"},
         }),
@@ -818,7 +866,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="get_product",
-        description="Полная карточка товара: описание, характеристики, цена в рублях, наличие.",
+        description="Полная карточка товара: описание, характеристики, цена в рублях.",
         args=ProductArgs, schema=obj({"product_id": {"type": "integer"}}, ["product_id"]),
         run=run_get_product, status="searching",
     ),
@@ -854,17 +902,20 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="get_cart",
-        description="Корзина клиента: позиции, цена за единицу в рублях, наличие, итог. Та же корзина, что на сайте.",
+        description="Корзина клиента: позиции, цена за единицу в рублях, итог. Та же корзина, что на сайте.",
         args=EmptyArgs, schema=obj({}), run=run_get_cart, status="cart",
     ),
     Tool(
         name="cart_set_item",
         description=(
-            "Установить количество товара в корзине клиента (0 — убрать). Идемпотентно. Товар под заказ "
-            "добавлять можно — предупреди о сроке поставки. Количество — от 0 до 999."
+            "Установить количество товара в корзине клиента (0 — убрать). Идемпотентно. Количество — от 0 до 999. "
+            "option_ids — только у товара с variants (установка GREEN DENT): id вариантов, которые клиент сам выбрал; "
+            "без них — первый вариант. Разные варианты одной модели — разные строки корзины; "
+            "0 без option_ids убирает все строки товара."
         ),
         args=CartSetArgs,
-        schema=obj({"product_id": {"type": "integer"}, "quantity": {"type": "integer"}}, ["product_id", "quantity"]),
+        schema=obj({"product_id": {"type": "integer"}, "quantity": {"type": "integer"}, "option_ids": INT_LIST},
+                   ["product_id", "quantity"]),
         run=run_cart_set, status="cart", mutating=True,
     ),
     Tool(
@@ -872,15 +923,17 @@ TOOLS: list[Tool] = [
         description=(
             "Сформировать коммерческое предложение (PDF) по текущей корзине (source=cart) или по списку позиций "
             "(source=items, до 20 позиций). Цены — из каталога. Это не счёт: без реквизитов и данных клиента. "
-            "mount — крепление, только у микроскопа и только если клиент сам его назвал; разное крепление у одной модели — "
-            "отдельные позиции items."
+            "mount — крепление микроскопа, обязательно: только то, что клиент сам назвал, не назвал — спроси до вызова; разное крепление у одной модели — "
+            "отдельные позиции items. option_ids — только у товара с variants: id вариантов, которые клиент сам выбрал; "
+            "разные варианты — отдельные позиции items."
         ),
         args=QuoteArgs,
         schema=obj({
             "source": {"type": "string", "enum": ["cart", "items"]},
             "items": {"type": "array", "items": obj(
                 {"product_id": {"type": "integer"}, "quantity": {"type": "integer"},
-                 "mount": {"type": "string", "enum": mounts.MOUNTS}}, ["product_id", "quantity"])},
+                 "mount": {"type": "string", "enum": mounts.MOUNTS}, "option_ids": INT_LIST},
+                ["product_id", "quantity"])},
         }, ["source"]),
         run=run_create_quote, status="quote", mutating=True,
     ),

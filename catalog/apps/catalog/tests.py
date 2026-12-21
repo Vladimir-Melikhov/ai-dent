@@ -369,6 +369,8 @@ def data_file(name: str) -> str:
 
 OPTIKA_FILE = data_file("optika.json")
 SECOND_FILE = data_file("mikroskopy-ustanovki-skanery.json")
+GREENDENT_FILE = data_file("greenmed.json")
+NSK_FILE = data_file("nsk.json")
 
 
 def test_import_sorts_optics_into_subcategories(lercher_reference):
@@ -431,7 +433,7 @@ def test_import_second_file_microscopes_units_scanners(lercher_reference):
                                           "Конструкция и аксессуары"]
     scanner = Product.objects.get(slug="intraoralnyy-skaner-shining-3d-aoralscan-3")
     assert (scanner.category.name, scanner.category.parent.name) == ("Сканеры", "Цифровое оборудование")
-    assert scanner.stock_qty == 0 and not scanner.in_stock
+    assert scanner.stock_qty == 0
     # Порядок групп — как в файле: Postgres хранит ключи jsonb по длине, названия подобраны под это
     scanner.refresh_from_db()
     assert list(scanner.characteristics) == ["Сканирование", "Рабочие параметры", "Программы и аксессуары",
@@ -564,8 +566,8 @@ def test_import_every_card_keeps_group_order_in_postgres(lercher_reference):
     import json
 
     # --update: XC-View 2.8 уже на сайте (фикстура), его тексты тоже должны записаться из файла
-    call_command("import_products", OPTIKA_FILE, SECOND_FILE, "--update", stdout=io.StringIO())
-    for name in (OPTIKA_FILE, SECOND_FILE):
+    call_command("import_products", OPTIKA_FILE, SECOND_FILE, GREENDENT_FILE, "--update", stdout=io.StringIO())
+    for name in (OPTIKA_FILE, SECOND_FILE, GREENDENT_FILE):
         with open(name, encoding="utf-8") as f:
             data = json.load(f)
         for item in data["products"]:
@@ -685,7 +687,7 @@ def test_photo_folders_belong_to_cards_and_are_transparent():
     from .management.commands.import_products import PHOTOS_DIR, photo_files
 
     slugs = set()
-    for name in (OPTIKA_FILE, SECOND_FILE):
+    for name in (OPTIKA_FILE, SECOND_FILE, GREENDENT_FILE, NSK_FILE):
         with open(name, encoding="utf-8") as f:
             data = json.load(f)
         slugs |= {item["slug"] for item in data["products"]}
@@ -700,3 +702,301 @@ def test_photo_folders_belong_to_cards_and_are_transparent():
                 assert (img.format, img.mode) == ("WEBP", "RGBA") and img.width == img.height, path
                 assert 300 <= img.width <= 1600, path
                 assert img.getchannel("A").getextrema()[0] == 0, path  # есть прозрачность
+
+
+def test_import_greendent_units_get_variant_blocks(lercher_reference, settings):
+    """GreenMED: установка — карточка на модель и подачу, обивка — выбор с доплатой (галочка «Установка GREEN DENT»);
+    разделы со страницы производителя — блоками с картинками, картинка в медиа одна на все карточки; повторная загрузка
+    блоки не дублирует, блок из админки не трогает. Микроскопы — свои карточки с тремя креплениями."""
+    import json
+    from pathlib import Path
+
+    from .management.commands.import_products import validate
+    from .models import ProductContentBlock
+    from .mounts import CEILING, WALL, WHEELS, mount_choices
+
+    with open(GREENDENT_FILE, encoding="utf-8") as f:
+        data = json.load(f)
+    assert validate(data) == []
+    call_command("import_products", GREENDENT_FILE, "--only", "greenmed-s300-verhnyaya-podacha",
+                 "--only", "greenmed-s300-nizhnyaya-podacha", "--only", "greenmed-s800-nizhnyaya-podacha",
+                 "--only", "greenmed-c-clear-mayatnik", stdout=io.StringIO())
+    unit = Product.objects.get(slug="greenmed-s300-verhnyaya-podacha")
+    assert unit.category.name == "Установки" and unit.price_rub == Decimal("385110") and unit.brand.country == "Китай"
+    assert unit.unit_variants and unit.images.count() == 1
+    assert [(o.name, o.value, o.price_delta) for o in unit.options.all()] == [
+        ("Обивка", "бесшовная обивка", Decimal("0")), ("Обивка", "мягкая обивка", Decimal("38090"))]
+    blocks = list(unit.content_blocks.all())
+    assert [b.title for b in blocks] == [
+        "Блок врача", "Панель управления", "Поднос для инструментов", "8-точечный LED-светильник",
+        "Керамическая плевательница", "Многофункциональная педаль", "Кресло", "Обивка", "Гидроблок", "В подарок"]
+    assert {b.block_type for b in blocks} == {ProductContentBlock.BlockType.TEXT}
+    assert blocks[0].image.name == "content/greenmed/doctor1.webp" and "Три шланга стандарта MidWest" in blocks[0].data
+    lower = Product.objects.get(slug="greenmed-s300-nizhnyaya-podacha")
+    lower_blocks = {b.title: b for b in lower.content_blocks.all()}
+    assert lower_blocks["Блок врача"].image.name == "content/greenmed/doctor1-1.webp" and "Столик врача" in lower_blocks
+    # одна картинка в медиа на все карточки
+    assert lower_blocks["Многофункциональная педаль"].image.name == "content/greenmed/pedal.webp"
+    media = Path(settings.MEDIA_ROOT) / "content/greenmed"
+    assert [p.name for p in media.iterdir() if p.name.startswith("pedal")] == ["pedal.webp"]
+    soft_only = Product.objects.get(slug="greenmed-s800-nizhnyaya-podacha")
+    assert not soft_only.unit_variants and not soft_only.options.exists()
+    assert "Система дезинфекции" in soft_only.content_blocks.values_list("title", flat=True)
+    scope = Product.objects.get(slug="greenmed-c-clear-mayatnik")
+    assert mount_choices(scope) == [WHEELS, WALL, CEILING] and not scope.content_blocks.exists()
+    assert not scope.unit_variants
+
+    ProductContentBlock.objects.create(product=unit, title="Видео из админки", body="ссылка")
+    ProductContentBlock.objects.filter(product=unit, title="Обивка").update(data=[{"label": "старое", "value": ""}])
+    call_command("import_products", GREENDENT_FILE, "--only", "greenmed-s300-verhnyaya-podacha", "--texts",
+                 stdout=io.StringIO())
+    titles = list(unit.content_blocks.values_list("title", flat=True))
+    assert titles.count("Обивка") == 1 and "Видео из админки" in titles and len(titles) == 11
+    assert unit.content_blocks.get(title="Обивка").data[0]["label"] == "Бесшовная"
+
+    bad = {"products": [dict(data["products"][5], blocks=[{"title": "", "data": [{"label": 1}]}])]}
+    assert any("blocks" in error for error in validate(bad))
+    for image in ("greenmed/нет-такого.webp", "../photos/greenmed-c-clear/1.webp", "greenmed/doctor1.png"):
+        bad = {"products": [dict(data["products"][5], blocks=[{"title": "Блок", "image": image}])]}
+        assert any("image" in error for error in validate(bad)), image
+
+
+def test_greendent_units_facts_by_model():
+    """Что у какой модели — сверено с поставщиком, каталогом PDF и сайтом производителя:
+    COLORFUL — не S300 в другом цвете: 4-точечный светильник, память на 3 положения, неповоротный гидроблок,
+    гарантия 24 месяца; S300 и с нижней подачей — 8-точечный; у S800 только мягкая обивка и дезинфекция."""
+    import json
+
+    with open(GREENDENT_FILE, encoding="utf-8") as f:
+        cards = {p["slug"]: p for p in json.load(f)["products"]}
+    facts = {  # модель: (светильник, память, поворотный гидроблок, гарантия, выбор обивки, подарок)
+        "greenmed-s200": ("4-точечный", "до 3", "да", "12 месяцев", True, False),
+        "greenmed-s300-colorful": ("4-точечный", "до 3", "нет", "24 месяца", True, True),
+        "greenmed-s300": ("8-точечный", "до 9", "да", "12 месяцев", True, True),
+        "greenmed-s800": ("8-точечный", "до 9", "да", "12 месяцев", False, True),
+    }
+    for model, (lamp, memory, swivel, warranty, choice, gift) in facts.items():
+        for supply, word in (("nizhnyaya-podacha", "нижняя"), ("verhnyaya-podacha", "верхняя")):
+            card = cards[f"{model}-{supply}"]
+            lines = [line for group in card["characteristics"].values() for line in group]
+            titles = [b["title"] for b in card["blocks"]]
+            assert f"Подача инструментов: {word}" in lines, card["slug"]
+            assert any(line.startswith(f"Светильник: {lamp}") for line in lines), card["slug"]
+            assert f"{lamp} LED-светильник" in titles, card["slug"]
+            assert f"Память положений кресла: {memory}" in lines and f"Поворотный гидроблок: {swivel}" in lines
+            assert f"Гарантия: {warranty}" in lines and "Стулья в комплекте: 2" in lines
+            assert ("variants" in card) is choice and ("В подарок" in titles) is gift, card["slug"]
+            assert "Количество инструментов: 6" in lines and "Шланг с разъёмом Midwest: 3" in lines
+            assert not any("Стул" in t for t in titles)  # про стулья — только «2», без уточнений
+    assert "Система дезинфекции" in [b["title"] for b in cards["greenmed-s800-verhnyaya-podacha"]["blocks"]]
+
+
+def test_greendent_color_palette_matches_cards():
+    """Палитра цветов обивки (static/data/greenmed-colors.json): только у карточек установок GreenMED, набор — под
+    каждую обивку карточки, у каждого цвета есть фото, цвет по умолчанию — из палитры. На цену не влияет."""
+    import json
+    import re
+    from pathlib import Path
+
+    from django.conf import settings
+
+    static = Path(settings.BASE_DIR) / "static"
+    palette = json.loads((static / "data/greenmed-colors.json").read_text(encoding="utf-8"))["products"]
+    with open(GREENDENT_FILE, encoding="utf-8") as f:
+        cards = {p["slug"]: p for p in json.load(f)["products"]}
+    assert set(palette) == {slug for slug, card in cards.items() if card["category"] == "Установки"}
+    for slug, entry in palette.items():
+        card = cards[slug]
+        upholstery = [o["value"] for o in card["variants"][0]["options"]] if "variants" in card else ["мягкая обивка"]
+        assert [s["upholstery"] for s in entry["sets"]] == upholstery, slug
+        images = [c["image"] for s in entry["sets"] for c in s["colors"]]
+        assert entry["default"] in images and len(images) == len(set(images)), slug
+        for s in entry["sets"]:
+            assert len(s["colors"]) >= 10, slug
+            for color in s["colors"]:
+                assert re.fullmatch(r"#[0-9A-F]{6}", color["hex"]), (slug, color)
+                assert (static / "img/greenmed" / slug / f"{color['image']}.webp").is_file(), (slug, color)
+    folders = {p.name for p in (static / "img/greenmed").iterdir() if p.is_dir()}
+    assert folders == set(palette)
+
+
+def test_import_unit_variants_keep_ids_and_follow_file(tmp_path):
+    """Варианты установки из файла: при --update у тех же строк id не меняется (корзины клиентов верны), доплата
+    обновляется, лишние удаляются; --texts варианты не трогает; неверный раздел variants не загружается."""
+    import json
+
+    from .management.commands.import_products import validate
+
+    def card(options, **extra):
+        return {"products": [{
+            "slug": "unit-x", "name": "Установка X", "brand": "GreenMED", "category": "Установки", "price": 100000, "stock_qty": 1,
+            "description": "Установка", "characteristics": {"Модуль врача": ["Количество инструментов: 6"]},
+            "variants": [{"name": "Обивка", "options": options}], **extra}], "brands": {"GreenMED": "Китай"}}
+
+    path = tmp_path / "unit.json"
+    path.write_text(json.dumps(card([{"value": "бесшовная обивка", "price_delta": 0},
+                                     {"value": "мягкая обивка", "price_delta": 30000},
+                                     {"value": "кожа", "price_delta": 50000}]), ensure_ascii=False), encoding="utf-8")
+    call_command("import_products", str(path), stdout=io.StringIO())
+    unit = Product.objects.get(slug="unit-x")
+    ids = {o.value: o.id for o in unit.options.all()}
+    assert unit.unit_variants and list(ids) == ["бесшовная обивка", "мягкая обивка", "кожа"]
+
+    path.write_text(json.dumps(card([{"value": "бесшовная обивка", "price_delta": 0},
+                                     {"value": "мягкая обивка", "price_delta": 31000}]), ensure_ascii=False),
+                    encoding="utf-8")
+    call_command("import_products", str(path), "--texts", stdout=io.StringIO())
+    assert unit.options.count() == 3 and unit.options.get(value="мягкая обивка").price_delta == Decimal("30000")
+    call_command("import_products", str(path), "--update", stdout=io.StringIO())
+    rows = list(unit.options.all())
+    assert [(o.id, o.price_delta) for o in rows] == [(ids["бесшовная обивка"], Decimal("0")),
+                                                      (ids["мягкая обивка"], Decimal("31000"))]
+
+    for options in ([{"value": "одна", "price_delta": 0}],
+                    [{"value": "a", "price_delta": 10}, {"value": "b", "price_delta": 0}],
+                    [{"value": "a", "price_delta": 0}, {"value": "b", "price_delta": -5}],
+                    [{"value": "a", "price_delta": 0}, {"value": "a", "price_delta": 5}]):
+        assert any("variants" in e for e in validate(card(options))), options
+
+
+# --- варианты установки GREEN DENT: общий модуль variants.py (копия — в api/app/ai/variants.py)
+
+
+def test_variants_pick_one_per_group_base_first():
+    from types import SimpleNamespace as O
+
+    from . import variants
+
+    rows = [O(id=1, name="Подача", value="нижняя подача"), O(id=2, name="Подача", value="верхняя подача"),
+            O(id=3, name="Обивка", value="бесшовная обивка"), O(id=4, name="Обивка", value="мягкая обивка")]
+    assert list(variants.groups(rows)) == ["Подача", "Обивка"]
+    ids = lambda chosen: [o.id for o in chosen]  # noqa: E731
+    assert ids(variants.pick(rows)) == [1, 3]                       # ничего не выбрано — база
+    assert ids(variants.pick(rows, [4])) == [1, 4]                  # выбрана мягкая — подача базовая
+    assert ids(variants.pick(rows, [2, 4])) == [2, 4]
+    assert ids(variants.pick(rows, [2, 1, 4])) == [1, 4]               # два из одной группы — первый по порядку
+    assert ids(variants.pick(rows, [99, "x", None])) == [1, 3]      # мусор — база
+    assert ids(variants.pick(rows, {"Обивка": "Мягкая  обивка"})) == [1, 4]  # по названию, регистр и пробелы не важны
+    assert ids(variants.pick(rows, {"Подача": "верхняя подача", "Чужое": "да"})) == [2, 3]
+    assert variants.pick([], [1]) == []
+    chosen = variants.pick(rows, [2, 4])
+    assert variants.key(chosen) == "2,4" and variants.label(chosen) == "верхняя подача, мягкая обивка"
+    assert variants.with_variant("Установка", chosen) == "Установка (верхняя подача, мягкая обивка)"
+    assert variants.with_variant("Установка", []) == "Установка"
+    assert variants.is_base(rows, variants.pick(rows)) and not variants.is_base(rows, chosen)
+
+
+def test_admin_shows_unit_checkbox_and_variant_rows(admin_client):
+    product = Product.objects.create(name="Установка", brand=Brand.objects.create(name="GreenMED"),
+                                     category=Category.objects.create(name="Установки"), price=1000)
+    html = admin_client.get(f"/admin/catalog/product/{product.pk}/change/").content.decode()
+    assert "Установка GREEN DENT: выбор подачи и обивки" in html and "Варианты установки" in html
+
+
+def test_nsk_file_handpieces_and_devices_corrected_by_nsk():
+    """NSK: только NSK, 95 позиций — 61 наконечник в трёх разделах и 34 прибора в шести; фото — у всех;
+    в «Основном» и «Рабочих параметрах» строки «Название: значение». Ошибки продавца исправлены по инструкциям и каталогам NSK —
+    проверяем самые важные."""
+    import json
+    import re
+    from collections import Counter
+    from pathlib import Path
+
+    from .management.commands.import_products import validate
+
+    with open(NSK_FILE, encoding="utf-8") as f:
+        data = json.load(f)
+    assert validate(data) == []
+    cards = {p["slug"]: p for p in data["products"]}
+    assert len(cards) == 95 and data["brands"] == {"NSK": "Япония"}
+    assert {p["brand"] for p in cards.values()} == {"NSK"}
+    assert Counter(p["category"] for p in cards.values()) == {
+        "Наконечники / Турбинные": 17, "Наконечники / Угловые": 35, "Наконечники / Прямые": 9,
+        "Приборы / Хирургия и имплантология": 9, "Приборы / Скалеры": 8, "Приборы / Профгигиена": 7,
+        "Приборы / Эндодонтия": 4, "Приборы / Микромоторы": 3, "Приборы / Зуботехнические": 3}
+    photos = Path(NSK_FILE).parent / "photos"
+    # фото без фона от владельца — у всех моделей
+    assert sum((photos / slug / "1.webp").exists() for slug in cards) == len(cards)
+    warranty = r"Гарантия: (6|12) месяцев|Гарантия: 24 месяца"
+    no_warranty = {"nsk-surgic-pro", "nsk-surgic-pro2", "nsk-surgic-pro2-osseo-100-plus", "nsk-variosurg3",
+                   "nsk-variosurg3-bez-pedali", "nsk-isd900", "nsk-osseo-100", "nsk-osseo-100-plus"}  # у продавца срока нет
+    for slug, card in cards.items():
+        lines = [line for group in card["characteristics"].values() for line in group]
+        compare = card["characteristics"]["Основное"] + card["characteristics"]["Рабочие параметры"]
+        assert all(re.fullmatch(r"[^:]+: .+", line) for line in compare), slug  # сравнение в чате
+        assert card["stock_qty"] == 3 and card["price"] > 0 and round(card["price"], 2) == card["price"], slug
+        assert "nsella" not in card["description"].lower() and "None" not in json.dumps(card, ensure_ascii=False)
+        root, kind = card["category"].split(" / ")
+        if root == "Приборы":
+            assert any(re.fullmatch(warranty, x) for x in lines) == (slug not in no_warranty), slug
+            continue
+        assert re.fullmatch(warranty, card["characteristics"]["Основное"][-1]), slug
+        assert card["name"].startswith({"Турбинные": "Турбинный", "Угловые": ("Угловой", "Хирургический угловой"),
+                                        "Прямые": ("Прямой", "Хирургический прямой")}[kind]), slug
+        model = card["name"].split(" NSK ")[1]  # «Ti-Max Z900L», «DynaLED M600LG M4», «nano95LS 1:5»
+        has_light = any(line.startswith("Подсветка: есть") or "светодиод" in line for line in lines)
+        assert has_light == bool(re.search(r"\d[KS]?(L|LS|LG)\b", model)), (slug, model)  # L в модели NSK — со светом
+
+    def line(slug, name):
+        return next(x for g in cards[slug]["characteristics"].values() for x in g if x.startswith(name + ": "))
+
+    # ошибки продавца → данные NSK
+    assert line("nsk-ti-max-z800sl", "Подключение") == "Подключение: соединение Sirona"
+    assert line("nsk-ti-max-z900sl", "Подключение") == "Подключение: соединение Sirona"
+    assert "Midwest" in line("nsk-ti-max-x450-m4", "Подключение")
+    assert line("nsk-ti-max-x450l", "Головка") == "Головка: под углом 45°, Ø11,2 × 13,5 мм"
+    assert line("nsk-ti-max-x15", "Передаточное отношение").startswith("Передаточное отношение: 4:1")
+    assert line("nsk-fx15", "Передаточное отношение").startswith("Передаточное отношение: 4:1")
+    assert line("nsk-fx75", "Передаточное отношение").startswith("Передаточное отношение: 16:1")
+    assert line("nsk-fx75", "Максимальная скорость") == "Максимальная скорость: 1 250 об/мин"
+    assert line("nsk-sga-e2s", "Максимальная скорость") == "Максимальная скорость: 80 000 об/мин"
+    assert line("nsk-ti-max-x-sg65", "Подсветка") == "Подсветка: нет"
+    assert line("nsk-ti-max-x-sg20l", "Охлаждение") .startswith("Охлаждение: внешнее и внутреннее (Kirschner–Meyer)")
+    assert line("nsk-ti-max-z900kl", "Мощность") == "Мощность: 24 Вт" and line("nsk-ti-max-z900l", "Мощность") == "Мощность: 26 Вт"
+    assert cards["nsk-dynaled-m600lg-m4"]["price"] == 32543.86  # копейки — как у продавца
+    assert not {"nsk-ti-max-x600", "nsk-ex-nac-e16r"} & set(cards)  # нет данных NSK
+    # S-Max: 23 и 26 Вт в российском каталоге — цифры новых M800 и M900, а не M500 и M600
+    assert line("nsk-s-max-m600l", "Скорость вращения") == "Скорость вращения: 360 000–430 000 об/мин"
+    assert line("nsk-s-max-m600l", "Мощность") == "Мощность: 20 Вт" and line("nsk-s-max-m500kl", "Мощность") == "Мощность: 16 Вт"
+    assert not any(x.startswith("Мощность") for x in cards["nsk-s-max-m600sl"]["characteristics"]["Рабочие параметры"])
+    assert "не входит" in line("nsk-m40-xs", "Шланг")
+    # приборы: ошибки продавца → данные NSK
+    assert line("nsk-surgic-pro2", "Микромотор") == "Микромотор: SGL80M с подсветкой"  # у продавца — SGL70M от Surgic Pro
+    assert line("nsk-surgic-pro2", "Размеры") == "Размеры: 245 × 235 × 90 мм"
+    assert line("nsk-surgic-pro2", "Питание") == "Питание: 100–240 В, 50/60 Гц"
+    assert line("nsk-surgic-pro", "Размеры") == "Размеры: 265 × 220 × 100 мм"  # 268 — у Surgic Pro+
+    assert line("nsk-variosurg3", "Подача жидкости") == "Подача жидкости: SURG — 17–95 мл/мин; ENDO и PERIO — 3–55 мл/мин"
+    assert "Педаль: нет" in line("nsk-variosurg3-bez-pedali", "Педаль")
+    assert "nsk-nbx" not in cards  # артикула продавца нет в документах NSK — не берём, решение владельца
+    assert line("nsk-surgic-pro-plus", "Гарантия") == "Гарантия: 24 месяца"  # срок — на фото у продавца
+    assert all("5 × 15 г" in line(s, "Порошок в комплекте") for s in cards if s.startswith("nsk-prophy-mate-neo"))
+    assert "не входят" in line("nsk-osseo-100", "Штифты MulTipeg") and "не входит" in line("nsk-nlx-plus", "Кабель")
+    # уточнения по инструкциям NSK
+    assert line("nsk-ti-max-x450-m4", "Мощность") == "Мощность: 18 Вт" and line("nsk-ti-max-x450l", "Мощность") == "Мощность: 21 Вт"
+    assert "18 Вт" in cards["nsk-ti-max-x450-m4"]["description"]
+    everything = json.dumps(data["products"], ensure_ascii=False)
+    for wrong in ("Комплект поставки", "Охлаждение: нет", "без охлаждения", "10–75", "100 г\"", "кабель и подставка Link"):
+        assert wrong not in everything, wrong
+    for slug, card in cards.items():  # у Ti-Max X покрытие в разных каталогах названо по-разному — без названия
+        model = card["name"].split(" NSK ")[-1]
+        if model.startswith("Ti-Max X") and not model.startswith(("Ti-Max X450", "Ti-Max X-DSG")):
+            assert line(slug, "Корпус") == "Корпус: титановый, с защитным покрытием" and "DURA" not in json.dumps(card), slug
+    assert all("FX Spray Nozzle" in line(s, "Охлаждение") for s in ("nsk-fx15", "nsk-fx23", "nsk-fx25"))
+    assert all(line(s, "Программы") == "Программы: 8 систем имплантов, по 8 программ в каждой"
+               for s in ("nsk-surgic-pro", "nsk-surgic-pro-plus", "nsk-surgic-pro2", "nsk-surgic-pro2-osseo-100-plus"))
+    for slug in ("nsk-surgic-pro2", "nsk-surgic-pro2-osseo-100-plus", "nsk-variosurg3", "nsk-variosurg3-bez-pedali"):
+        assert "Link Module" in json.dumps(cards[slug]), slug  # Surgic Pro2 и VarioSurg3 — одна педаль через модуль
+    assert line("nsk-variosurg3", "Размеры") == "Размеры: 265 × 220 × 103 мм"
+    # Osseo не автоклавируют; Prophy-Mate neo — порошок NSK и не на мягкие ткани; к SGS и SGA — длинные хирургические боры
+    features = lambda s: " ".join(cards[s]["characteristics"]["Конструкция и особенности"])
+    assert all("не автоклавируется" in features(s) for s in cards if "osseo" in s)
+    assert all("Только порошок NSK" in features(s) for s in cards if s.startswith("nsk-prophy-mate-neo"))
+    assert all("около 70 мм" in line(s, "Инструмент") for s in ("nsk-sgs-es", "nsk-sgs-e2s", "nsk-sga-e2s"))
+    assert line("nsk-osseo-100", "Вес") == line("nsk-osseo-100-plus", "Вес") == "Вес: 78 г"
+    assert "AAA Ni-MH" in line("nsk-isd900", "Питание")
+    articles = [x for c in cards.values() if c["slug"] != "nsk-surgic-pro2-osseo-100-plus"
+                for x in c["characteristics"]["Основное"] if x.startswith("Артикул NSK: ")]
+    assert len(articles) == len(set(articles)) == 94  # артикул есть у каждой позиции и не повторяется
+    assert line("nsk-ti-max-x450-m4", "Артикул NSK") == "Артикул NSK: P1092"
+    assert line("nsk-varios-170-lux", "Артикул NSK") == "Артикул NSK: Y1002114"
+    assert "Насадки G4, G6, G8" in cards["nsk-varios-170-lux"]["characteristics"]["Стандартная комплектация производителя"]

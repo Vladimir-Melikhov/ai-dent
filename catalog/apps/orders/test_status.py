@@ -188,14 +188,16 @@ def test_mounts_split_order_and_invoice_lines(client, products, scope, django_ca
         "Микроскоп Labomed (крепление: напольное на колёсах)", "Микроскоп Labomed (крепление: потолочное)"]
 
 
-@pytest.mark.parametrize("picked", [None, "потолочное", ["", ""], ["на орбите", {"a": 1}], []])
-def test_order_goes_without_mount_when_something_is_off(client, scope, picked, django_capture_on_commit_callbacks):
+@pytest.mark.parametrize("mounts", [{"x": None}, {"x": "потолочное"}, {"x": ["", ""]}, {"x": ["на орбите", {"a": 1}]},
+                                    {"x": []}, {"x": ["потолочное"]}, {}, None])
+def test_chat_order_needs_mount_for_each_microscope(client, scope, mounts):
+    """Из чата заказ на микроскоп — только с креплением каждой штуки: иначе 400, заказ не создан."""
     add(client, scope, 2)
-    with django_capture_on_commit_callbacks(execute=True):
-        response = chat_order(client, mounts={str(scope.pk): picked})
-    assert response.status_code == 200
-    item = Order.objects.get().items.get()
-    assert (item.product_name, item.quantity, item.selected_options) == ("Микроскоп Labomed", 2, [])
+    picked = {str(scope.pk): mounts["x"]} if mounts else mounts
+    response = chat_order(client, **({} if picked is None else {"mounts": picked}))
+    assert response.status_code == 400
+    assert response.json()["error"] == "Выберите крепление: Микроскоп Labomed"
+    assert not Order.objects.exists()
 
 
 def test_mount_is_ignored_for_other_products(client, products, django_capture_on_commit_callbacks):
@@ -315,36 +317,22 @@ def test_loupe_frame_is_asked_only_when_there_are_several(client, binocular, dja
     assert "оправа Спортивная" in Order.objects.get().items.get().product_name
 
 
-def test_under_order_product_can_be_ordered(client, products, settings, django_capture_on_commit_callbacks):
-    """Товар «под заказ» оформляется; позиция помечена «Под заказ» в заказе, письме и Telegram."""
+def test_zero_stock_product_ordered_without_availability_marks(client, products, settings,
+                                                               django_capture_on_commit_callbacks):
+    """Наличия на сайте нет: товар с нулевым остатком оформляется как любой, «под заказ» нигде не пишется."""
     order = make_order(client, products, django_capture_on_commit_callbacks)
-    items = {item.product: item.under_order for item in order.items.all()}
-    assert items == {products["loupe"]: False, products["usd"]: True}
+    assert {item.product: item.under_order for item in order.items.all()} == {
+        products["loupe"]: False, products["usd"]: False}
 
     letter = mail.outbox[0]
-    assert "Микроскоп Labomed × 1 = 95500 ₽ (под заказ)" in letter.body
-    assert "Лупа Галилей × 2 = 97000 ₽\n" in letter.body
-    assert "Срок поставки товаров «Под заказ» менеджер уточнит" in letter.body
-    html = letter.alternatives[0][0]
-    assert html.count("Под заказ</div>") == 1 and "Срок поставки товаров «Под заказ»" in html
-
-    # Отметка — снимок на момент оформления: товар пришёл на склад, а заказ остался «под заказ»
-    Product.objects.filter(pk=products["usd"].pk).update(stock_qty=5)
-    assert order.items.get(product=products["usd"]).under_order is True
+    assert "Микроскоп Labomed × 1 = 95500 ₽\n" in letter.body and "Лупа Галилей × 2 = 97000 ₽\n" in letter.body
+    assert "под заказ" not in letter.body.lower() and "под заказ" not in letter.alternatives[0][0].lower()
 
     from .telegram import send_order_telegram
     settings.TELEGRAM_BOT_TOKEN, settings.TELEGRAM_CHAT_ID = "token", "chat"
     with mock.patch("apps.orders.telegram._post") as sent:
         send_order_telegram(order)
-    assert "Под заказ: 1 из 2" in sent.call_args.args[0]
-
-
-def test_in_stock_order_has_no_under_order_note(client, products, django_capture_on_commit_callbacks):
-    add(client, products["loupe"])
-    with django_capture_on_commit_callbacks(execute=True):
-        assert chat_order(client).status_code == 200
-    assert Order.objects.get().items.get().under_order is False
-    assert "под заказ" not in mail.outbox[0].body.lower()
+    assert "под заказ" not in sent.call_args.args[0].lower()
 
 
 # --- статусы
