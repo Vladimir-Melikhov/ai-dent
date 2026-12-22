@@ -176,3 +176,45 @@ class Server(models.Model):
     def __str__(self):
         return self.name
 
+
+
+class Condition(models.Model):
+    """Условия поставщика (дилерские): на бренд, категорию, бренд в категории или на конкретный товар.
+
+    Только для владельца: цены на сайте отсюда не меняются. Входная цена и РРЦ — у конкретного товара,
+    скидка от РРЦ — у чего угодно («все установки Sirona — минус 20% от РРЦ»)."""
+
+    class Kind(models.TextChoices):
+        PRICES = "prices", "Входная цена и РРЦ"
+        DISCOUNT = "discount", "Скидка от РРЦ"
+
+    brand = models.ForeignKey("catalog.Brand", on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+                              verbose_name="Бренд")
+    category = models.ForeignKey("catalog.Category", on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+                                 verbose_name="Категория")
+    product = models.ForeignKey("catalog.Product", on_delete=models.CASCADE, null=True, blank=True, related_name="+",
+                                verbose_name="Товар")
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.DISCOUNT, verbose_name="Условие")
+    purchase_price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True,
+                                         verbose_name="Входная цена, ₽")
+    rrp = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="РРЦ, ₽")
+    discount_percent = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True,
+                                           verbose_name="Скидка от РРЦ, %")
+    supplier = models.CharField(max_length=120, blank=True, default="", verbose_name="Поставщик")
+    note = models.TextField(blank=True, default="", verbose_name="Дилерские условия")
+    updated_at = models.DateTimeField(auto_now=True, verbose_name="Изменено")
+
+    class Meta:
+        verbose_name = "Условие поставщика"
+        verbose_name_plural = "Условия поставщиков"
+        ordering = ["id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(discount_percent__isnull=True)
+                | models.Q(discount_percent__gt=0, discount_percent__lt=100),
+                name="panel_condition_discount",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Условие #{self.pk}"

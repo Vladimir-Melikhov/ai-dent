@@ -418,15 +418,15 @@ def test_import_second_file_microscopes_units_scanners(lercher_reference):
     assert validate(data) == []
     out = io.StringIO()
     call_command("import_products", OPTIKA_FILE, SECOND_FILE, "--dry-run", stdout=out)
-    assert "Было бы: создан — 48, обновлён — 0, перенесён — 1" in out.getvalue()  # 48-й — EXTARO 300 Essential
+    assert "Было бы: создан — 50, обновлён — 0, перенесён — 1" in out.getvalue()  # 48-й — EXTARO 300 Essential, +2 — Intego CS
 
     call_command("import_products", SECOND_FILE, "--only", "alltion-am-5000vfr-fora", "--only",
-                 "sirona-intego-vlazhnaya-aspiraciya", "--only", "intraoralnyy-skaner-shining-3d-aoralscan-3",
+                 "sirona-intego-ts-vlazhnaya-aspiraciya", "--only", "intraoralnyy-skaner-shining-3d-aoralscan-3",
                  stdout=io.StringIO())
     scope = Product.objects.get(slug="alltion-am-5000vfr-fora")
     assert (scope.category.name, scope.category.parent) == ("Микроскопы", lercher_reference.category)
     assert scope.brand.country == "Китай" and scope.price_rub == Decimal("1518000") and not scope.is_loupe
-    unit = Product.objects.get(slug="sirona-intego-vlazhnaya-aspiraciya")
+    unit = Product.objects.get(slug="sirona-intego-ts-vlazhnaya-aspiraciya")
     assert unit.category.name == "Установки" and unit.category.parent is None
     assert unit.price_rub == Decimal("1205400") and unit.brand.name == "Dentsply Sirona"
     assert list(unit.characteristics) == ["Модуль врача", "Модуль ассистента", "Гарантия и комплектация",
@@ -1000,3 +1000,58 @@ def test_nsk_file_handpieces_and_devices_corrected_by_nsk():
     assert line("nsk-ti-max-x450-m4", "Артикул NSK") == "Артикул NSK: P1092"
     assert line("nsk-varios-170-lux", "Артикул NSK") == "Артикул NSK: Y1002114"
     assert "Насадки G4, G6, G8" in cards["nsk-varios-170-lux"]["characteristics"]["Стандартная комплектация производителя"]
+
+
+def test_migration_pico_card_without_builtin_camera():
+    """У OPMI Pico встроенной камеры нет: строка «Встроенная камера: 4K — опция» уходит, фотоадаптер остаётся."""
+    from importlib import import_module
+
+    from django.apps import apps
+
+    pico = Product.objects.create(
+        name="Carl Zeiss OPMI Pico dent Start Up", slug="carl-zeiss-opmi-pico-dent-start-up",
+        brand=Brand.objects.create(name="Carl Zeiss"), category=Category.objects.create(name="Микроскопы"),
+        price=Decimal("1000"), currency="EUR",
+        characteristics={"Конструкция и аксессуары": ["Вариообъектив: 200–300 мм — опция", "Встроенная камера: 4K — опция",
+                                                      "Фотоадаптер для внешней камеры — опция"]})
+    import_module("apps.catalog.migrations.0021_pico_no_camera").fix_card(apps, None)
+    pico.refresh_from_db()
+    assert pico.characteristics["Конструкция и аксессуары"] == ["Вариообъектив: 200–300 мм — опция",
+                                                                 "Фотоадаптер для внешней камеры — опция"]
+
+
+def test_migration_intego_four_cards_keeps_price_and_ids():
+    """Две прежние карточки Intego — четыре: прежняя становится TS (тот же id и цена), CS — копия с фото CS и педалью."""
+    from importlib import import_module
+
+    from django.apps import apps
+
+    from .models import ProductImage
+
+    brand, unit_cat = Brand.objects.create(name="Dentsply Sirona"), Category.objects.create(name="Установки")
+    old = {}
+    for slug, price in (("sirona-intego-vlazhnaya-aspiraciya", "1205400"), ("sirona-intego-suhaya-aspiraciya", "1342600")):
+        old[slug] = Product.objects.create(name=slug, slug=slug, brand=brand, category=unit_cat, price=Decimal(price),
+                                           currency="RUB", priority=5, is_top=True)
+        for n in (1, 2, 3):  # как ставил импорт: 1 — CS, 2 — TS, 3 — педаль
+            ProductImage.objects.bulk_create([ProductImage(product=old[slug], sort_order=n, is_primary=n == 1,
+                                                           image=f"products/sirona-intego-vlazhnaya-aspiraciya-{n}_ab.webp")])
+    migration = import_module("apps.catalog.migrations.0022_intego_four_cards")
+    migration.split_intego(apps, None)
+    migration.split_intego(apps, None)  # повторный запуск ничего не меняет
+
+    units = {p.slug: p for p in Product.objects.filter(brand=brand)}
+    assert sorted(units) == ["sirona-intego-cs-suhaya-aspiraciya", "sirona-intego-cs-vlazhnaya-aspiraciya",
+                             "sirona-intego-ts-suhaya-aspiraciya", "sirona-intego-ts-vlazhnaya-aspiraciya"]
+    assert units["sirona-intego-ts-vlazhnaya-aspiraciya"].pk == old["sirona-intego-vlazhnaya-aspiraciya"].pk
+    assert units["sirona-intego-ts-suhaya-aspiraciya"].pk == old["sirona-intego-suhaya-aspiraciya"].pk
+    for slug, unit in units.items():
+        dry = "suhaya" in slug
+        assert unit.price == Decimal("1342600" if dry else "1205400") and unit.priority == 5 and unit.is_top
+        feed = "TS" if "-ts-" in slug else "CS"
+        assert f"Intego {feed} с {'нижней' if feed == 'TS' else 'верхней'} подачей и {'сухой' if dry else 'влажной'}" \
+               f" аспирацией" in unit.name
+        assert unit.characteristics["Модуль врача"][0].startswith(f"Подача инструментов: {'нижняя' if feed == 'TS' else 'верхняя'} ({feed})")
+        assert ("Большой поддон на поворотном держателе" in unit.characteristics["Модуль врача"]) == (feed == "CS")
+        photos = [(image.image.name.rsplit("-", 1)[-1], image.is_primary) for image in unit.images.order_by("sort_order")]
+        assert photos == [(f"{'2' if feed == 'TS' else '1'}_ab.webp", True), ("3_ab.webp", False)]

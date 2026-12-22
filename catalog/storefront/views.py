@@ -4,7 +4,9 @@ from django.shortcuts import render
 from django.views.decorators.csrf import ensure_csrf_cookie
 
 from apps.accounts.utils import get_owner_filter
-from apps.catalog.models import Product
+from django.db.models import Count, Q
+
+from apps.catalog.models import Brand, Product
 from apps.chat.services import agent_unavailable, current_conversation
 
 
@@ -25,6 +27,9 @@ def landing(request):
         "hero_phrases": settings.HERO_PHRASES,
         "hero_first_lines": settings.HERO_PHRASES[0].split("/"),
         "hero_hold_ms": int(settings.HERO_TYPING_HOLD_SECONDS * 1000),
+        # колесо брендов слева от разделов (только большой экран): бренды, у которых есть товары на сайте
+        "wheel_brands": Brand.objects.annotate(n=Count("products", filter=Q(products__is_active=True)))
+                        .filter(n__gt=0).order_by("-n", "name").values("name", "slug"),
     })
 
 

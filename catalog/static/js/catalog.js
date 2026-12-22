@@ -177,7 +177,7 @@ function buildSidebarCategories(categories) {
   });
 
   nav.querySelectorAll(".catalog-category").forEach((link) => {
-    link.addEventListener("click", (e) => {
+    link.addEventListener("click", async (e) => {
       e.preventDefault();
       const slug = link.dataset.category || "";
       const sel = getElement("f-category");
@@ -185,10 +185,37 @@ function buildSidebarCategories(categories) {
         sel.value = slug;
         updateCatalogTitle();
         setActiveCategory(slug);
+        await refreshBrands();
         resetAndLoad();
       }
     });
   });
+}
+
+// Список брендов: «Все бренды» и бренды с товарами; при выбранной категории — только те, что в ней есть.
+// Выбранный бренд остаётся, если он есть в новой категории, иначе сбрасывается на «Все бренды»
+function fillBrands(brands) {
+  const bSel = getElement("f-brand");
+  if (!bSel) return;
+  const keep = bSel.value;
+  bSel.querySelectorAll("option:not([value=''])").forEach((o) => o.remove());
+  brands.forEach((b) => {
+    const slug = b.slug ?? b.id ?? "";
+    const o = document.createElement("option");
+    o.value = slug;
+    o.textContent = b.name ?? b.title ?? String(slug);
+    bSel.appendChild(o);
+  });
+  bSel.value = keep;
+  if (bSel.value !== keep) bSel.value = "";
+}
+
+async function refreshBrands() {
+  try {
+    fillBrands(normalizeList(await fetchBrands(getElement("f-category")?.value || "")));
+  } catch (error) {
+    console.error("Ошибка загрузки брендов:", error);
+  }
 }
 
 async function initFilters() {
@@ -218,17 +245,7 @@ async function initFilters() {
       });
     }
 
-    if (bSel) {
-      brands.forEach((b) => {
-        const slug = b.slug ?? b.id ?? "";
-        const name = b.name ?? b.title ?? String(slug);
-
-        const o = document.createElement("option");
-        o.value = slug;
-        o.textContent = name;
-        bSel.appendChild(o);
-      });
-    }
+    fillBrands(brands);
 
     buildSidebarCategories(categories);
 
@@ -242,13 +259,21 @@ async function initFilters() {
       cSel.value = url.get("category");
     }
 
+    // бренд из ссылки (колесо брендов на главной), если такой есть в списке
+    if (url.get("brand") && bSel) {
+      bSel.value = url.get("brand");
+      if (bSel.value !== url.get("brand")) bSel.value = "";
+    }
+
     updateCatalogTitle();
     syncSidebarFromSelect();
+    if (cSel && cSel.value) await refreshBrands();
 
     if (cSel) {
-      cSel.addEventListener("change", () => {
+      cSel.addEventListener("change", async () => {
         updateCatalogTitle();
         syncSidebarFromSelect();
+        await refreshBrands();
         resetAndLoad();
       });
     }

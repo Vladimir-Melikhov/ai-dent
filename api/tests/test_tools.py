@@ -309,8 +309,8 @@ def test_comparison_shows_model_without_type_and_brand():
 
     assert model_name("Интраоральный сканер Shining 3D Aoralscan Elf", "Shining 3D") == "Aoralscan Elf"
     assert model_name("Интраоральный сканер Dentsply Sirona Primescan AC", "Dentsply Sirona") == "Primescan AC"
-    assert model_name("Стоматологическая установка Sirona Intego с влажной аспирацией",
-                      "Dentsply Sirona") == "Sirona Intego с влажной аспирацией"
+    assert model_name("Стоматологическая установка Sirona Intego TS с нижней подачей и влажной аспирацией",
+                      "Dentsply Sirona") == "Sirona Intego TS с нижней подачей и влажной аспирацией"
     assert model_name("Carl Zeiss EXTARO 300 Essential", "Carl Zeiss") == "EXTARO 300 Essential"
     assert model_name("Бинокулярная лупа TTL XC-View 2.8", "I.C. Lercher") == "TTL XC-View 2.8"
     assert model_name("Осветитель HL8200 Zumax", "Zumax") == "HL8200 Zumax"

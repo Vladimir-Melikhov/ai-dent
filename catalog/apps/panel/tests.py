@@ -100,7 +100,7 @@ def test_panel_headers(client):
 
 # --- страницы
 
-@pytest.mark.parametrize("path", ["/", "/deals/", "/finance/", "/categories/", "/sales/", "/servers/", "/?p=365", "/?p=7"])
+@pytest.mark.parametrize("path", ["/", "/deals/", "/finance/", "/categories/", "/sales/", "/servers/", "/conditions/", "/?p=365", "/?p=7"])
 def test_pages_render(client, path):
     assert client.get(path).status_code == 200
 
@@ -1507,3 +1507,89 @@ def test_unit_variant_in_panel_quote_and_invoice(client, settings, tmp_path):
     item = Order.objects.get().items.get(kind="product")
     assert item.product_name == "Установка GreenMED S300 с верхней подачей (бесшовная обивка)"
     assert item.unit_price == Decimal("384370.00") and item.selected_options[0]["value"] == "бесшовная обивка"
+
+
+# --- условия поставщиков
+
+@pytest.fixture
+def units():
+    """Установки двух брендов: GreenMED (две) и Sirona (одна), плюс лупа GreenMED в другой категории."""
+    from apps.catalog.models import Brand, Category as ProductCategory, Product
+
+    green, sirona = Brand.objects.create(name="GreenMED"), Brand.objects.create(name="Sirona")
+    unit_cat = ProductCategory.objects.create(name="Установки")
+    sub = ProductCategory.objects.create(name="С верхней подачей", parent=unit_cat)
+    loupe_cat = ProductCategory.objects.create(name="Лупы")
+    make = lambda name, brand, cat, price: Product.objects.create(name=name, brand=brand, category=cat, price=Decimal(price))
+    return {
+        "green": green, "sirona": sirona, "unit_cat": unit_cat, "loupe_cat": loupe_cat,
+        "s800": make("GreenMED S800", green, sub, "400000"),
+        "s300": make("GreenMED S300", green, unit_cat, "300000"),
+        "intego": make("Sirona Intego", sirona, unit_cat, "1000000"),
+        "loupe": make("Лупа GreenMED", green, loupe_cat, "50000"),
+    }
+
+
+def test_condition_discount_on_brand_in_category(client, units):
+    response = client.post("/conditions/save/", {
+        "brand": units["green"].pk, "category": units["unit_cat"].pk, "kind": "discount",
+        "discount_percent": "25", "supplier": "GREEN DENT", "note": "Отсрочка 30 дней",
+    })
+    assert response.status_code == 302
+    from .models import Condition
+    condition = Condition.objects.get()
+    assert condition.discount_percent == 25 and condition.product is None
+    page = client.get("/conditions/").content.decode()
+    assert "Установки — все товары" in page and "−25% от РРЦ" in page and "действует на 2 тов." in page
+    assert "Отсрочка 30 дней" in page
+
+
+def test_condition_prices_only_for_product(client, units):
+    from .models import Condition
+    client.post("/conditions/save/", {"brand": units["sirona"].pk, "kind": "prices", "purchase_price": "100"})
+    assert not Condition.objects.exists()
+    client.post("/conditions/save/", {"product": units["intego"].pk, "kind": "prices",
+                                      "purchase_price": "800 000", "rrp": "1 000 000"})
+    condition = Condition.objects.get()
+    # бренд и категория — у самого товара, чтобы условие попало в группу бренда
+    assert condition.brand == units["sirona"] and condition.category == units["unit_cat"]
+    assert condition.purchase_price == 800000 and condition.discount_percent is None
+    page = client.get("/conditions/").content.decode()
+    assert "Sirona Intego" in page and "маржа 20%" in page
+
+
+def test_condition_needs_scope_and_discount(client, units):
+    from .models import Condition
+    client.post("/conditions/save/", {"kind": "discount", "discount_percent": "10"})
+    client.post("/conditions/save/", {"brand": units["green"].pk, "kind": "discount"})
+    client.post("/conditions/save/", {"brand": units["green"].pk, "kind": "discount", "discount_percent": "100"})
+    assert not Condition.objects.exists()
+    client.post("/conditions/save/", {"brand": units["green"].pk, "kind": "discount", "discount_percent": "12,5 %"})
+    assert Condition.objects.get().discount_percent == Decimal("12.5")
+
+
+def test_most_specific_condition_sets_purchase_price(units):
+    from . import conditions
+    from .models import Condition
+
+    Condition.objects.create(brand=units["green"], kind="discount", discount_percent=Decimal("10"))
+    Condition.objects.create(brand=units["green"], category=units["unit_cat"], kind="discount", discount_percent=Decimal("25"))
+    Condition.objects.create(category=units["unit_cat"], kind="discount", discount_percent=Decimal("5"))
+    Condition.objects.create(product=units["s300"], brand=units["green"], category=units["unit_cat"],
+                             kind="prices", purchase_price=Decimal("210000"))
+    products = [units[k] for k in ("s800", "s300", "intego", "loupe")]
+    for p in products:
+        p.refresh_from_db()
+    costs = conditions.purchase_prices(products)
+    assert costs[units["s800"].pk]["cost"] == 300000   # подкатегория установок GreenMED: −25%
+    assert costs[units["s300"].pk]["cost"] == 210000   # своя входная цена у товара
+    assert costs[units["intego"].pk]["cost"] == 950000  # Sirona — только общее условие на установки: −5%
+    assert costs[units["loupe"].pk]["cost"] == 45000    # лупа GreenMED — условие на весь бренд: −10%
+
+
+def test_margin_page_gets_purchase_from_conditions(client, units):
+    from .models import Condition
+    Condition.objects.create(brand=units["sirona"], kind="discount", discount_percent=Decimal("20"))
+    products = {p["name"]: p for p in client.get("/margin/").context["products"]}
+    assert products["Sirona Intego"]["cost"] == 800000 and products["Sirona Intego"]["note"] == "РРЦ минус 20% из условий"
+    assert "cost" not in products["GreenMED S800"]

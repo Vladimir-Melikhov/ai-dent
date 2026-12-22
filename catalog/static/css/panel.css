@@ -374,3 +374,38 @@ a.ai-line { color: inherit; }
 .check input { width: 18px; height: 18px; flex: none; }
 .l-name { display: grid; gap: 3px; min-width: 0; } .l-mount, .l-opt { padding: 7px 12px; font-size: 13px; }
 .l-opts { display: grid; gap: 3px; } .l-opts:empty { display: none; } .l-info { font-size: 11.5px; padding-left: 4px; }
+
+/* ---- условия поставщиков ---- */
+.terms { display: grid; gap: 16px; }
+.terms-list li { align-items: flex-start; }
+.terms-list .avatar svg { width: 18px; height: 18px; }
+.terms-body { gap: 2px; }
+.terms-note { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--text-2); white-space: normal; }
+.terms-figures { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; justify-content: flex-end; max-width: 52%; padding-top: 6px; }
+.terms-price { font-size: 13px; white-space: nowrap; }
+.terms-price.warn b { color: #f5b14c; }
+.terms-seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 14px; }
+.terms-seg label { position: relative; cursor: pointer; }
+.terms-seg input { position: absolute; opacity: 0; pointer-events: none; }
+.terms-seg span { display: block; padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.terms-seg input:checked + span { background: var(--text); color: #0b0d13; }
+.terms-seg input:disabled + span { opacity: .35; cursor: not-allowed; }
+.terms-seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* телефон: обе кнопки в одну строку поровну, а не «Конкретный товар» на второй строке */
+@media (max-width: 560px) {
+  .terms-seg { flex-wrap: nowrap; }
+  .terms-seg label { flex: 1 1 auto; min-width: 0; }
+  .terms-seg span { padding: 8px 6px; text-align: center; white-space: nowrap; }
+}
+@media (max-width: 380px) {
+  .terms-seg span { padding: 8px 4px; font-size: 12.5px; }
+}
+@media (max-width: 340px) {
+  .terms-seg label { flex-basis: 0; }
+  .terms-seg span { white-space: normal; }
+}
+@media (max-width: 760px) {
+  .terms-list li { flex-wrap: wrap; }
+  .terms-body { flex-basis: calc(100% - 140px); }
+  .terms-figures { order: 5; max-width: none; width: 100%; justify-content: flex-start; padding: 0 0 0 48px; }
+}

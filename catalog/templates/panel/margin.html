@@ -18,6 +18,7 @@
       <label class="fld"><span>Налог с выручки, %</span><input id="c-tax" inputmode="decimal" value="0"></label>
       <label class="fld wide"><span>Доставка и прочие расходы на всю партию, ₽</span><input id="c-extra" inputmode="decimal" placeholder="0"></label>
     </div>
+    <p class="hint" id="o-cost-note"></p>
     <datalist id="c-products">{% for p in products %}<option value="{{ p.name }}{% if p.sku %} · {{ p.sku }}{% endif %}"></option>{% endfor %}</datalist>
     <div class="calc-reverse">
       <label class="fld"><span>Хочу маржу, %</span><input id="c-target" inputmode="decimal" value="20"></label>

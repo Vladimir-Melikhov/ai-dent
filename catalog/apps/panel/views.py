@@ -30,15 +30,15 @@ from apps.orders.services import (
     invoice_path, set_payment_link,
 )
 
-from . import services
+from . import conditions as supplier_conditions, services
 from .access import (
     SESSION_AGE, has_panel_access, login_blocked, login_failed, login_succeeded, panel_required,
 )
-from .forms import CategoryForm, CostForm, DealForm, EntryForm, ServerForm
+from .forms import CategoryForm, ConditionForm, CostForm, DealForm, EntryForm, ServerForm
 from apps.catalog.models import Product
 from apps.catalog import variants
 from apps.catalog.mounts import mount_choices
-from .models import Category, Deal, Entry, Server
+from .models import Category, Condition, Deal, Entry, Server
 
 ZERO = services.ZERO
 
@@ -141,7 +141,9 @@ def save_object(request, form_class, model, redirect_to, done_text, guard=None):
                 services.sync_deal(obj)
         messages.success(request, done_text)
     else:
-        problems = "; ".join(f"{form.fields[name].label or name}: {' '.join(errs)}" for name, errs in form.errors.items())
+        # ошибка всей формы (__all__) — без названия поля
+        problems = "; ".join(f"{form.fields[name].label or name}: {' '.join(errs)}" if name in form.fields else " ".join(errs)
+                             for name, errs in form.errors.items())
         messages.error(request, f"Не сохранено. {problems}")
     return redirect(request.POST.get("back") or redirect_to)
 
@@ -736,9 +738,12 @@ def ai(request):
 @panel_required
 def margin(request):
     ctx = page_context(request, "margin")
+    items = list(Product.objects.filter(is_active=True, price_rub__isnull=False).order_by("name")[:3000])
+    # входная цена из раздела «Условия» — подставляется вместе с ценой продажи
+    costs = supplier_conditions.purchase_prices(items)
     products = [
-        {"name": p.name, "sku": p.sku or "", "price": float(p.price_rub)}
-        for p in Product.objects.filter(is_active=True, price_rub__isnull=False).order_by("name")[:3000]
+        {"name": p.name, "sku": p.sku or "", "price": float(p.price_rub), **costs.get(p.pk, {})}
+        for p in items
     ]
     ctx.update(products=products)
     return render(request, "panel/margin.html", ctx)
@@ -945,6 +950,38 @@ def invoice_file(request, number):
     if not invoice_available(order):
         raise Http404
     return FileResponse(open(invoice_path(order.invoice), "rb"), content_type="application/pdf", filename=f"{order.number}.pdf")
+
+
+# --- условия поставщиков
+
+@panel_required
+def conditions(request):
+    ctx = page_context(request, "conditions")
+    items = list(Condition.objects.all())
+    ctx.update(
+        groups=supplier_conditions.overview(), form=ConditionForm(),
+        objects={c.pk: {
+            "brand": c.brand_id or "", "category": c.category_id or "", "product": c.product_id or "",
+            "kind": c.kind, "purchase_price": str(c.purchase_price or ""), "rrp": str(c.rrp or ""),
+            "discount_percent": supplier_conditions.percent_text(c.discount_percent) if c.discount_percent else "",
+            "supplier": c.supplier, "note": c.note,
+        } for c in items},
+    )
+    return render(request, "panel/conditions.html", ctx)
+
+
+@panel_required
+@require_POST
+def condition_save(request):
+    return save_object(request, ConditionForm, Condition, "panel:conditions", "Условие сохранено")
+
+
+@panel_required
+@require_POST
+def condition_delete(request, pk):
+    get_object_or_404(Condition, pk=pk).delete()
+    messages.success(request, "Условие удалено")
+    return redirect("panel:conditions")
 
 
 # --- серверы

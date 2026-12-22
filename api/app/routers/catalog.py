@@ -168,6 +168,14 @@ async def list_categories(session: AsyncSession = Depends(get_session)):
 
 
 @router.get("/brands", response_model=list[BrandOut])
-async def list_brands(session: AsyncSession = Depends(get_session)):
-    result = await session.execute(select(Brand).order_by(Brand.name))
+async def list_brands(
+    category: str | None = Query(None, description="slug категории: только бренды, у которых в ней есть товары"),
+    session: AsyncSession = Depends(get_session),
+):
+    # Только бренды с товарами на сайте; с категорией — с товарами в ней или её подкатегориях
+    # (выбрал «Оптику» — Sirona в списке брендов не появится)
+    products = select(Product.brand_id).where(Product.is_active.is_(True))
+    if category:
+        products = products.where(Product.category_id.in_(with_subcategories(Category.slug == category)))
+    result = await session.execute(select(Brand).where(Brand.id.in_(products)).order_by(Brand.name))
     return result.scalars().all()

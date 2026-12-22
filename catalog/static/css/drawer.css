@@ -1065,14 +1065,14 @@
 /* ---- пустой экран: крупный заголовок, текст, «Подобрали для вас», кнопка в каталог ---- */
 .drawer__empty {
   display: block;
-  padding: 18px 6px 8px;
+  padding: 12px 6px 8px;
   text-align: left;
 }
 
 /* как заголовки страниц сайта: первая строка тонкая, вторая — жирный курсив */
 .drawer__empty-title {
   margin: 0;
-  font-size: 40px;
+  font-size: 36px;
   font-weight: 250;
   line-height: 1.02;
   letter-spacing: -.055em;
@@ -1085,8 +1085,8 @@
 }
 
 .drawer__empty-text {
-  margin: 16px 0 0;
-  font-size: 15px;
+  margin: 12px 0 0;
+  font-size: 14.5px;
   line-height: 1.6;
   color: #3d4654;
 }
@@ -1099,12 +1099,12 @@
   text-underline-offset: 3px;
 }
 
-.drawer-suggest { margin-top: 36px; }
+.drawer-suggest { margin-top: 28px; }
 .drawer-suggest[hidden] { display: none; }
 
 .drawer-suggest__title {
-  margin: 0 0 14px;
-  font-size: 26px;
+  margin: 0 0 10px;
+  font-size: 22px;
   font-weight: 250;
   letter-spacing: -.05em;
   color: #11151b;
@@ -1115,11 +1115,12 @@
   font-style: italic;
 }
 
+/* первая карточка — вровень с текстом, лента уходит только за правый край */
 .drawer-suggest__row {
   display: flex;
-  gap: 12px;
-  margin: 0 -14px;
-  padding: 0 14px 6px;
+  gap: 10px;
+  margin: 0 -16px 0 0;
+  padding: 0 16px 6px 0;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
@@ -1129,7 +1130,7 @@
 
 .drawer-suggest__card {
   position: relative;
-  flex: 0 0 172px;
+  flex: 0 0 136px;
   scroll-snap-align: start;
 }
 
@@ -1142,13 +1143,13 @@
 
 .drawer-suggest__fav {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 6px;
+  right: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   border: 0;
   border-radius: 50%;
   background: rgba(244, 244, 245, .9);
@@ -1162,8 +1163,8 @@
 .drawer-suggest__fav.is-active { color: #e25555; }
 
 .drawer-suggest__fav svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.6;
@@ -1176,9 +1177,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 172px;
-  height: 172px;
-  border-radius: 18px;
+  width: 136px;
+  height: 136px;
+  border-radius: 16px;
   background: #fff;
   overflow: hidden;
 }
@@ -1186,7 +1187,7 @@
 .drawer-suggest__img img {
   width: 100%;
   height: 100%;
-  padding: 14px;
+  padding: 12px;
   object-fit: contain;
   transition: transform .3s ease;
 }
@@ -1194,8 +1195,8 @@
 .drawer-suggest__link:hover .drawer-suggest__img img { transform: scale(1.04); }
 
 .drawer-suggest__cat {
-  margin-top: 12px;
-  font-size: 10.5px;
+  margin-top: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: .12em;
   text-transform: uppercase;
@@ -1204,18 +1205,18 @@
 
 .drawer-suggest__name {
   display: -webkit-box;
-  margin-top: 6px;
+  margin-top: 4px;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 1.3;
 }
 
 .drawer-suggest__price {
-  margin-top: 6px;
-  font-size: 15px;
+  margin-top: 4px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -1224,8 +1225,8 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 54px;
-  margin-top: 32px;
+  height: 50px;
+  margin-top: 26px;
   border-radius: 14px;
   background: #e7e8ea;
   color: #0f1419;

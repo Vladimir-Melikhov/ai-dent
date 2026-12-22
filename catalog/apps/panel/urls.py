@@ -39,6 +39,10 @@ urlpatterns = [
     path("docs/quote/<uuid:pk>.pdf", views.quote_file, name="quote_file"),
     path("docs/invoice/<str:number>.pdf", views.invoice_file, name="invoice_file"),
 
+    path("conditions/", views.conditions, name="conditions"),
+    path("conditions/save/", views.condition_save, name="condition_save"),
+    path("conditions/<int:pk>/delete/", views.condition_delete, name="condition_delete"),
+
     path("servers/", views.servers, name="servers"),
     path("servers/save/", views.server_save, name="server_save"),
     path("servers/<int:pk>/delete/", views.server_delete, name="server_delete"),

@@ -25,6 +25,7 @@
       class="search-block-glow"
       style="position: relative; z-index: 20;"
     >
+
       <div class="search-wrap">
 
         {% if chat_widget_enabled and not agent_unavailable %}
@@ -364,8 +365,8 @@
              Установки
            </h3>
            <p class="optics-description">
-             Установки GreenMED с верхней или нижней подачей
-             и Sirona Intego с влажной или сухой аспирацией.
+             Установки GreenMED и Sirona Intego с верхней или нижней подачей,
+             Intego — с влажной или сухой аспирацией.
            </p>
            <a href="{% url 'storefront:catalog' %}?category=ustanovki" class="optics-button">
              <span>Перейти к категории</span>
@@ -395,6 +396,18 @@
 
 <div class="catalog-end-line"></div>
 
+{% if wheel_brands %}
+{# Колесо брендов после разделов, все экраны: крутится само, свайп и мышь крутят быстрее, медленнее или назад #}
+<section class="brand-wheel" aria-label="Бренды">
+  <div class="brand-wheel__view" data-brand-wheel>
+    <ul class="brand-wheel__list">
+      {% for b in wheel_brands %}<li><a class="brand-wheel__item" href="{% url 'storefront:catalog' %}?brand={{ b.slug }}" draggable="false">{{ b.name }}</a></li>{% endfor %}
+    </ul>
+  </div>
+  <p class="brand-wheel__label">Бренды</p>
+</section>
+{% endif %}
+
 {% endblock %}
 
 
@@ -405,5 +418,6 @@
   src="{% static 'js/landing.js' %}"
 ></script>
 <script src="{% static 'js/hero-typing.js' %}" defer></script>
+<script src="{% static 'js/brand-wheel.js' %}" defer></script>
 
 {% endblock %}

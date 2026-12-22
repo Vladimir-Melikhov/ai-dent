@@ -83,8 +83,8 @@ export function fetchCategories() {
 }
 
 
-export function fetchBrands() {
-  return getJSON(`${API_BASE}/brands`);
+export function fetchBrands(category = "") {
+  return getJSON(`${API_BASE}/brands${category ? `?category=${encodeURIComponent(category)}` : ""}`);
 }
 
 

@@ -270,6 +270,15 @@ html.is-menu-open { overflow: hidden; }
   background: #fff;
 }
 
+/* крестик — у левого края панели, обычного размера (не растягивается, как кнопки шапки телефона) */
+.sitemenu .sitemenu__close {
+  justify-self: start;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+}
+
 .sitemenu__logo img { height: 24px; }
 
 .sitemenu__nav {

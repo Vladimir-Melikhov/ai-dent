@@ -790,3 +790,55 @@ def test_default_hero_phrases():
     from django.conf import settings
 
     assert len(settings.HERO_PHRASES) >= 3 and all(settings.HERO_PHRASES)
+
+
+def test_kb_v3_3_migration_replaces_active_version_with_file():
+    """0022 ставит базу 3.3 из файла поверх прежней; совпадает с файлом или версий нет — ничего не делает."""
+    import importlib
+
+    from django.apps import apps as django_apps
+
+    from .models import KnowledgeBaseVersion
+
+    v33 = importlib.import_module("apps.chat.migrations.0022_kb_v3_3")
+    v33.load_v3_3(django_apps, None)
+    assert not KnowledgeBaseVersion.objects.exists()
+
+    current = (Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md").read_text(encoding="utf-8").strip()
+    before = "База 3.2\n\nУ OPMI Pico камера — опция"
+    old = KnowledgeBaseVersion.objects.create(content=before, source="admin", is_active=True, char_count=len(before))
+    v33.load_v3_3(django_apps, None)
+    active = KnowledgeBaseVersion.objects.get(is_active=True)
+    old.refresh_from_db()
+    assert active.content == current and active.char_count == len(current) and not old.is_active
+    v33.load_v3_3(django_apps, None)
+    assert KnowledgeBaseVersion.objects.count() == 2
+
+
+def test_kb_v3_3_pico_fluorescence_intego():
+    """Решения владельца 22.12.2026: у OPMI Pico встроенной камеры нет; Fluorescence к Essential — под заказ с завода;
+    Intego — четыре карточки, подачу в форму заказа не передают."""
+    import json
+    import re
+
+    text = (Path(settings.BASE_DIR) / "knowledge_base" / "baza_znaniy.md").read_text(encoding="utf-8")
+    assert "**Версия:** 3.3" in text
+    for line in text.splitlines():
+        if "Pico" in line:
+            assert not re.search(r"камера — опци|камера[^.;|]*— опции|Встроенная камера 4K — опция", line), line
+    assert "| OPMI Pico dent Start Up | Встроенная камера |" not in text
+    assert "на вопрос о Zeiss с камерой называть только их" in text
+    # Fluorescence: у Essential — только под заказ с завода, TrueLight и NoGlare по-прежнему нельзя
+    assert "| Fluorescence | за доплату, только под заказ с завода | за доплату | за доплату |" in text
+    assert "| TrueLight, NoGlare | нет, добавить нельзя | за доплату | за доплату |" in text
+    assert "только у EXTARO 300 Classic Plus и Premium" not in text
+    # Intego: четыре карточки, как в файле каталога
+    with open(Path(settings.BASE_DIR) / "apps" / "catalog" / "data" / "mikroskopy-ustanovki-skanery.json",
+              encoding="utf-8") as f:
+        intego = [p for p in json.load(f)["products"] if "Intego" in p["name"]]
+    assert len(intego) == 4 and {p["slug"].split("-")[2] for p in intego} == {"ts", "cs"}
+    assert "в **четырёх карточках**" in text
+    for old in ("две карточки: с влажной и с сухой", "подачу TS или CS выбирают при заказе",
+                "Подачу клиент ещё не выбрал — заказ можно оформить", "Чем отличаются две карточки Intego",
+                "в любой из двух карточек", "у Intego её указывают при заказе"):
+        assert old not in text, old

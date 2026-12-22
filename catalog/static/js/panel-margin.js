@@ -47,7 +47,13 @@
   $('c-product').addEventListener('input', () => {
     const value = $('c-product').value;
     const found = products.find((p) => `${p.name}${p.sku ? ` · ${p.sku}` : ''}` === value);
-    if (found) { $('c-price').value = String(Math.round(found.price)); calc(); }
+    if (found) {
+      $('c-price').value = String(Math.round(found.price));
+      // входная цена из раздела «Условия», если для товара она есть
+      if (found.cost) $('c-cost').value = String(Math.round(found.cost));
+      $('o-cost-note').textContent = found.cost ? `Закупка: ${found.note}` : '';
+      calc();
+    }
   });
   try { const tax = localStorage.getItem('calc-tax'); if (tax !== null) $('c-tax').value = tax; } catch { /* без хранилища — по умолчанию 0 */ }
   $('c-tax').addEventListener('input', () => { try { localStorage.setItem('calc-tax', $('c-tax').value); } catch { /* не страшно */ } });

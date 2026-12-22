@@ -77,3 +77,31 @@ def test_default_order_follows_catalog_tree_and_top_badge_is_only_a_flag(client,
         assert top[catalog["pico"]] is True and top[catalog["extaro"]] is False
     finally:
         admin_sql("UPDATE catalog_product SET is_top = false WHERE id = $1", catalog["pico"])
+
+
+def test_brands_list_follows_category(client, catalog, optics):
+    """В фильтре каталога — только бренды с товарами на сайте; с категорией — только те, что в ней есть."""
+    tag = catalog["tag"]
+    loupe_brand = admin_sql("INSERT INTO catalog_brand(name, slug, country) VALUES ($1, $2, 'Китай') RETURNING id",
+                            f"Lupa {tag}", f"lupa-brand-{tag}", fetch=True)[0]["id"]
+    empty_brand = admin_sql("INSERT INTO catalog_brand(name, slug, country) VALUES ($1, $2, 'Китай') RETURNING id",
+                            f"Pusto {tag}", f"pusto-{tag}", fetch=True)[0]["id"]
+    admin_sql("INSERT INTO catalog_product(name, slug, brand_id, category_id, price, currency, price_rub, stock_qty,"
+              " description, characteristics, priority, is_active, created_at, updated_at)"
+              " VALUES ($1, $2, $3, $4, 100, 'RUB', 100, 1, '', '{}'::jsonb, 0, $5, now(), now())",
+              f"Лупа другая {tag}", f"p-l-{tag}", loupe_brand, optics["loupes"], True)
+    admin_sql("INSERT INTO catalog_product(name, slug, brand_id, category_id, price, currency, price_rub, stock_qty,"
+              " description, characteristics, priority, is_active, created_at, updated_at)"
+              " VALUES ($1, $2, $3, $4, 100, 'RUB', 100, 1, '', '{}'::jsonb, 0, $5, now(), now())",
+              f"Снятая {tag}", f"p-e-{tag}", empty_brand, optics["loupes"], False)
+    try:
+        def ours(**params):
+            return {b["slug"] for b in client.get("/api/catalog/brands", params=params).json() if b["slug"].endswith(tag)}
+
+        assert ours() == {f"zeiss-{tag}", f"lupa-brand-{tag}"}  # бренд только со снятым товаром не виден
+        assert ours(category=f"mikroskopy-{tag}") == {f"zeiss-{tag}"}
+        assert ours(category=f"lupy-{tag}") == {f"zeiss-{tag}", f"lupa-brand-{tag}"}
+        assert ours(category=optics["slug"]) == {f"zeiss-{tag}", f"lupa-brand-{tag}"}  # с подкатегориями
+    finally:
+        admin_sql("DELETE FROM catalog_product WHERE brand_id = ANY($1::bigint[])", [loupe_brand, empty_brand])
+        admin_sql("DELETE FROM catalog_brand WHERE id = ANY($1::bigint[])", [loupe_brand, empty_brand])

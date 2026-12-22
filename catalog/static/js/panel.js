@@ -127,7 +127,9 @@
   }
 
   if (dialog) {
-    $('form', dialog).elements.kind?.addEventListener('change', (event) => filterCategories(event.target.form));
+    // «вид» списком (сделки, расходы); в «Условиях» kind — радиокнопки, у них своего обработчика нет
+    const kind = $('form', dialog).elements.kind;
+    if (kind instanceof HTMLSelectElement) kind.addEventListener('change', (event) => filterCategories(event.target.form));
     dialog.addEventListener('click', (event) => {
       // клик по затемнению закрывает окно
       if (event.target === dialog) dialog.close();

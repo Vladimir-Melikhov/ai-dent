@@ -1,0 +1,76 @@
+{% extends "panel/base.html" %}
+{% load static panel_tags %}
+{% block title %}Условия{% endblock %}
+{% block h1 %}Условия поставщиков{% endblock %}
+{% block sub %}Дилерские условия по брендам, категориям и товарам. Видите только вы — цены на сайте отсюда не меняются{% endblock %}
+{% block tools %}{% endblock %}
+{% block actions %}<button class="btn primary" data-new="dlg"><svg><use href="#i-plus"/></svg>Условие</button>{% endblock %}
+
+{% block content %}
+<section class="terms">
+  {% for group in groups %}
+  <article class="glass panel">
+    <div class="panel-head"><div><h2>{{ group.brand }}</h2><p class="muted">{{ group.rows|length }} услов.</p></div></div>
+    <ul class="feed terms-list">
+      {% for r in group.rows %}
+      <li data-id="{{ r.id }}">
+        <span class="avatar {% if r.kind == 'discount' %}srv{% else %}in{% endif %}"><svg><use href="#{% if r.kind == 'discount' %}i-percent{% else %}i-tag{% endif %}"/></svg></span>
+        <div class="feed-body terms-body">
+          <b>{{ r.title }}</b>
+          <span class="muted">{{ r.scope }}{% if r.scope != "товар" %} · действует на {{ r.applied }} тов.{% endif %}{% if r.supplier %} · {{ r.supplier }}{% endif %}</span>
+          {% if r.note %}<p class="terms-note">{{ r.note|linebreaksbr }}</p>{% endif %}
+        </div>
+        <div class="terms-figures">
+          {% if r.kind == "discount" %}
+          <span class="chip good">−{{ r.discount }}% от РРЦ</span>
+          {% else %}
+          <span class="terms-price"><span class="muted">вход</span> <b>{{ r.purchase|rub }}</b></span>
+          <span class="terms-price"><span class="muted">РРЦ</span> <b>{% if r.rrp %}{{ r.rrp|rub }}{% else %}= цене на сайте{% endif %}</b></span>
+          {% if r.site_differs %}<span class="terms-price warn"><span class="muted">на сайте</span> <b>{{ r.site|rub }}</b></span>{% endif %}
+          {% if r.margin is not None %}<span class="chip {% if r.margin < 0 %}bad{% elif r.margin < 10 %}flat{% else %}good{% endif %}">маржа {{ r.margin_text }}%</span>{% endif %}
+          {% endif %}
+        </div>
+        <button class="icon" data-edit="dlg" aria-label="Изменить"><svg><use href="#i-edit"/></svg></button>
+        <button class="icon" data-delete="{% url 'panel:condition_delete' r.id %}" aria-label="Удалить"><svg><use href="#i-trash"/></svg></button>
+      </li>
+      {% endfor %}
+    </ul>
+  </article>
+  {% empty %}
+  <div class="glass empty-big">
+    <p>Здесь будут дилерские условия: например, «GreenMED — все установки: скидка 25% от РРЦ»<br>или по конкретному товару — входная цена и РРЦ.</p>
+    <button class="btn primary" data-new="dlg">Добавить первое</button>
+  </div>
+  {% endfor %}
+</section>
+<p class="hint">Если на товар подходит несколько условий, действует самое точное: на сам товар, затем бренд в категории, затем весь бренд, затем категория для всех брендов. Калькулятор маржи сам подставляет входную цену по этим условиям.</p>
+
+<dialog id="dlg" class="dlg" data-title-new="Новое условие" data-title-edit="Условие">
+  <form method="post" action="/conditions/save/" class="dlg-form" data-terms-form>
+    {% csrf_token %}
+    <input type="hidden" name="id" value="">
+    <input type="hidden" name="back" value="{{ request.get_full_path }}">
+    <div class="dlg-head"><h2></h2><button type="button" class="round sm" data-close aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+    <div class="grid2">
+      <div class="fld wide"><span>На что условие</span>
+        <div class="seg terms-seg"><label><input type="radio" name="scope" value="group" checked><span>Бренд или категория</span></label><label><input type="radio" name="scope" value="product"><span>Конкретный товар</span></label></div>
+      </div>
+      <label class="fld" data-scope="group"><span>{{ form.brand.label }}</span>{{ form.brand }}</label>
+      <label class="fld" data-scope="group"><span>{{ form.category.label }}</span>{{ form.category }}</label>
+      <label class="fld wide" data-scope="product"><span>{{ form.product.label }}</span>{{ form.product }}</label>
+      <div class="fld wide"><span>Условие</span>
+        <div class="seg terms-seg">{% for radio in form.kind %}<label data-kind="{{ radio.data.value }}">{{ radio.tag }}<span>{{ radio.choice_label }}</span></label>{% endfor %}</div>
+      </div>
+      <label class="fld" data-kind-field="prices"><span>{{ form.purchase_price.label }}</span>{{ form.purchase_price }}</label>
+      <label class="fld" data-kind-field="prices"><span>РРЦ, ₽ (пусто — цена на сайте)</span>{{ form.rrp }}</label>
+      <label class="fld" data-kind-field="discount"><span>{{ form.discount_percent.label }}</span>{{ form.discount_percent }}</label>
+      <label class="fld"><span>{{ form.supplier.label }}</span>{{ form.supplier }}</label>
+      <label class="fld wide"><span>{{ form.note.label }}</span>{{ form.note }}</label>
+    </div>
+    <div class="dlg-foot"><button type="button" class="btn ghost" data-close>Отмена</button><button class="btn primary">Сохранить</button></div>
+  </form>
+</dialog>
+<form id="del-form" method="post" class="hidden">{% csrf_token %}</form>
+{{ objects|json_script:"objects" }}
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/panel-conditions.js' %}" defer></script>{% endblock %}
