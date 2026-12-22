@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="{% static 'css/main.css' %}">
   <link rel="stylesheet" href="{% static 'css/auth.css' %}">
   <link rel="stylesheet" href="{% static 'css/drawer.css' %}">
+  <link rel="stylesheet" href="{% static 'css/sitemenu.css' %}">
   <link rel="stylesheet" href="{% static 'css/footer.css' %}">
   <link rel="stylesheet" href="{% static 'css/cookie.css' %}">
   {% if chat_widget_enabled %}<link rel="stylesheet" href="{% static 'css/chat.css' %}">{% endif %}
@@ -20,37 +21,111 @@
   <div class="bg" aria-hidden="true"></div>
 
   <header class="header">
+    {# Шапка на всех экранах: слева меню (на компьютере и разделы), по центру логотип, справа поиск, избранное, корзина #}
+    <div class="header__m header__m--left">
+      <button type="button" class="header__icon header__menu" id="menu-open" aria-label="Меню" aria-expanded="false" aria-controls="sitemenu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8h17M3.5 16h17"/></svg>
+      </button>
+      <button type="button" class="header__icon header__icon--m" id="search-open" aria-label="Поиск по каталогу">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg>
+      </button>
+      <nav class="header__nav">
+        <a href="{% url 'storefront:catalog' %}">Каталог</a>
+        <a href="{% url 'storefront:delivery' %}">Доставка</a>
+        <a href="{% url 'storefront:about' %}">О нас</a>
+        <a href="{% url 'storefront:contacts' %}">Контакты</a>
+      </nav>
+    </div>
+
     <a href="{% url 'storefront:landing' %}" class="header__logo">
       <img src="{% static 'img/logo.webp' %}" alt="Ай-Дент">
     </a>
 
-    <nav class="header__nav">
-      <a href="{% url 'storefront:catalog' %}">Каталог</a>
-      <a href="{% url 'storefront:delivery' %}">Доставка</a>
-      <a href="{% url 'storefront:about' %}">О нас</a>
-      <a href="{% url 'storefront:contacts' %}">Контакты</a>
-    </nav>
+    {# служебные кнопки: окно входа (#auth-open) и панель корзины (#cart-open) открываются через них из скриптов #}
+    <div class="header__actions" hidden>
+      {% if not request.user.is_authenticated %}<button type="button" id="auth-open" tabindex="-1">Войти</button>{% endif %}
+      <button type="button" id="cart-open" tabindex="-1"><span id="cart-badge" hidden>0</span></button>
+    </div>
 
-    <div class="header__actions">
-      {% if request.user.is_authenticated %}
-        <span class="header__user">{{ request.user.phone }}</span>
-        <form method="post" action="{% url 'accounts:logout' %}">
-          {% csrf_token %}
-          <button type="submit" class="header__auth">Выйти</button>
-        </form>
-      {% else %}
-        <button type="button" class="header__auth" id="auth-open">Войти</button>
+    <div class="header__m header__m--right">
+      {% if not request.user.is_authenticated %}
+      <button type="button" class="header__login" data-header-login>Войти</button>
       {% endif %}
-
-      <button type="button" class="header__cart" id="cart-open" aria-label="Меню: корзина, заказы, КП, избранное">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
-          <path d="M4 8h16M4 16h10"></path>
-        </svg>
-        <span class="header__cart-badge" id="cart-badge" hidden>0</span>
+      <button type="button" class="header__icon header__icon--d" id="search-open-d" aria-label="Поиск по каталогу">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg>
+      </button>
+      <button type="button" class="header__icon" id="fav-open" aria-label="Избранное">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2s-7.7-4.6-7.7-10.3A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 7.7 2.5c0 5.7-7.7 10.3-7.7 10.3z"/></svg>
+      </button>
+      <button type="button" class="header__icon" id="bag-open" aria-label="Корзина">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8.5h14l-1 12H6z"/><path d="M9 8.5V7a3 3 0 0 1 6 0v1.5"/></svg>
+        <span class="header__icon-badge" data-cart-badge hidden>0</span>
       </button>
     </div>
 
+    <form class="header__search" id="header-search" action="{% url 'storefront:catalog' %}" method="get" role="search" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L20.5 20.5"/></svg>
+      <input type="search" name="q" placeholder="Поиск оборудования" autocomplete="off" enterkeyhint="search" aria-label="Поиск оборудования">
+      <button type="button" id="search-close">Отмена</button>
+    </form>
   </header>
+
+  {# Меню (все экраны): разделы сайта крупно, быстрые ссылки на корзину и заказы, аккаунт внизу #}
+  {% url 'storefront:catalog' as u_catalog %}{% url 'storefront:delivery' as u_delivery %}{% url 'storefront:about' as u_about %}{% url 'storefront:contacts' as u_contacts %}
+  <div class="sitemenu" id="sitemenu" hidden>
+    <div class="sitemenu__overlay" data-menu-close></div>
+    <aside class="sitemenu__panel" role="dialog" aria-modal="true" aria-label="Меню">
+      <div class="sitemenu__top">
+        <button type="button" class="header__icon sitemenu__close" data-menu-close aria-label="Закрыть меню">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+        <a href="{% url 'storefront:landing' %}" class="sitemenu__logo"><img src="{% static 'img/logo.webp' %}" alt="Ай-Дент"></a>
+        <span></span>
+      </div>
+
+      <nav class="sitemenu__nav" aria-label="Разделы сайта">
+        <a href="{{ u_catalog }}" class="sitemenu__link{% if request.path == u_catalog %} is-current{% endif %}" style="--i:0">Каталог<span>01</span></a>
+        {% if menu_categories %}
+        <div class="sitemenu__cats" style="--i:1">
+          {% for c in menu_categories %}<a href="{{ u_catalog }}?category={{ c.slug }}">{{ c.name }}</a>{% endfor %}
+        </div>
+        {% endif %}
+        <a href="{{ u_delivery }}" class="sitemenu__link{% if request.path == u_delivery %} is-current{% endif %}" style="--i:2">Доставка<span>02</span></a>
+        <a href="{{ u_about }}" class="sitemenu__link{% if request.path == u_about %} is-current{% endif %}" style="--i:3">О нас<span>03</span></a>
+        <a href="{{ u_contacts }}" class="sitemenu__link{% if request.path == u_contacts %} is-current{% endif %}" style="--i:4">Контакты<span>04</span></a>
+      </nav>
+
+      <div class="sitemenu__quick" style="--i:6">
+        <button type="button" data-drawer-tab="cart">Корзина<span class="sitemenu__count" data-cart-badge hidden></span></button>
+        <button type="button" data-drawer-tab="fav">Избранное</button>
+        {% if request.user.is_authenticated %}
+        <button type="button" data-drawer-tab="orders">Заказы</button>
+        <button type="button" data-drawer-tab="quotes">КП</button>
+        {% else %}
+        <button type="button" data-menu-login>Заказы</button>
+        <button type="button" data-menu-login>КП</button>
+        {% endif %}
+      </div>
+
+      <div class="sitemenu__account" style="--i:7">
+        {% if request.user.is_authenticated %}
+        <div class="sitemenu__acts">
+          <div class="sitemenu__phone-row">
+            <span class="sitemenu__phone">{{ request.user.phone }}</span>
+            <button type="button" class="sitemenu__delete" data-account-delete>Удалить аккаунт</button>
+          </div>
+          <form method="post" action="{% url 'accounts:logout' %}">
+            {% csrf_token %}
+            <button type="submit" class="sitemenu__logout">Выйти</button>
+          </form>
+        </div>
+        {% else %}
+        <button type="button" class="sitemenu__login" id="menu-login">Войти по номеру телефона</button>
+        <p class="sitemenu__hint">Заказы, КП и избранное — в одном аккаунте</p>
+        {% endif %}
+      </div>
+    </aside>
+  </div>
 
   <main>
     {% block content %}{% endblock %}
@@ -69,6 +144,7 @@
         <a href="{% url 'storefront:contacts' %}">Контакты</a>
         <a href="{% url 'storefront:privacy' %}">Политика конфиденциальности</a>
         <a href="{% url 'storefront:terms' %}">Пользовательское соглашение</a>
+        {% if request.user.is_authenticated %}<button type="button" class="site-footer__delete" data-account-delete>Удалить аккаунт</button>{% endif %}
       </nav>
 
       <div class="site-footer__meta">© {% now "Y" %} Ай-Дент · ИП Мелихов В.С. · ИНН 616808573750 · ОГРНИП 326508100167700</div>
@@ -90,34 +166,21 @@
   <div class="drawer" id="drawer" hidden data-auth="{% if request.user.is_authenticated %}1{% else %}0{% endif %}" data-phone="{{ request.user.phone|default:'' }}">
     <div class="drawer__overlay" id="drawer-close"></div>
     <aside class="drawer__panel">
-      <nav class="drawer__nav" aria-label="Разделы сайта">
-        <a href="{% url 'storefront:catalog' %}">Каталог</a>
-        <a href="{% url 'storefront:delivery' %}">Доставка</a>
-        <a href="{% url 'storefront:about' %}">О нас</a>
-        <a href="{% url 'storefront:contacts' %}">Контакты</a>
-      </nav>
-      {% if request.user.is_authenticated %}
-      <div class="drawer__account" id="drawer-account">
-        <span class="drawer__account-phone">{{ request.user.phone }}</span>
-        <div class="drawer__account-actions">
-          <form method="post" action="{% url 'accounts:logout' %}" class="drawer__account-form">
-            {% csrf_token %}
-            <button type="submit" class="drawer__account-logout">Выйти</button>
-          </form>
-          <button type="button" class="drawer__account-delete" id="account-delete">Удалить аккаунт</button>
-        </div>
-      </div>
-      {% endif %}
       <div class="drawer__head">
-        <div class="drawer__tabs">
-          <button class="drawer__tab is-active" data-tab="cart" id="tab-cart">Корзина</button>
-          <button class="drawer__tab" data-tab="fav" id="tab-fav">Избранное</button>
+        <div class="drawer__top">
+          <button class="drawer__x" id="drawer-x" aria-label="Закрыть">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          </button>
+        </div>
+        {# четыре раздела словами: активный чёрный, остальные серые; у корзины — число товаров #}
+        <div class="drawer__tabs" role="tablist">
+          <button class="drawer__tab is-active" data-tab="cart" id="tab-cart" role="tab">Корзина<sup data-cart-badge hidden></sup></button>
+          <button class="drawer__tab" data-tab="fav" id="tab-fav" role="tab">Избранное</button>
           {% if request.user.is_authenticated %}
-          <button class="drawer__tab" data-tab="orders" id="tab-orders">Заказы</button>
-          <button class="drawer__tab" data-tab="quotes" id="tab-quotes">КП</button>
+          <button class="drawer__tab" data-tab="orders" id="tab-orders" role="tab">Заказы</button>
+          <button class="drawer__tab" data-tab="quotes" id="tab-quotes" role="tab">КП</button>
           {% endif %}
         </div>
-        <button class="drawer__x" id="drawer-x" aria-label="Закрыть">✕</button>
       </div>
       <div class="drawer__body">
         <div class="drawer__pane" id="pane-cart"></div>
@@ -212,6 +275,7 @@
   {% block scripts %}{% endblock %}
 
   <script type="module" src="{% static 'js/drawer.js' %}"></script>
+  <script defer src="{% static 'js/sitemenu.js' %}"></script>
   {% if chat_widget_enabled %}<script type="module" src="{% static 'js/chat.js' %}"></script>{% endif %}
   <script src="{% static 'js/cookie.js' %}"></script>
   {% if not request.user.is_authenticated %}

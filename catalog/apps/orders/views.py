@@ -14,7 +14,7 @@ from apps.accounts.otp import redis_client
 from apps.accounts.utils import get_client_ip, get_owner_filter, normalize_phone, parse_json_body
 from apps.catalog.models import Product
 from apps.catalog.mounts import mount_choices
-from .models import MAX_ITEM_QUANTITY, CartItem, Order, OrderStatusHistory
+from .models import MAX_ITEM_QUANTITY, CartItem, Order, OrderItem, OrderStatusHistory
 from .services import (
     CartChanged, CartInvalid, cart_item_allowed, cart_lines, cart_total, cart_variant, cart_version,
     create_order_from_cart, has_foreign_currency, invoice_available, invoice_path, line_is_base, line_name,
@@ -103,6 +103,29 @@ def cart_add(request):
         item.save()
     count = CartItem.objects.filter(**owner).count()
     return JsonResponse({"ok": True, "quantity": item.quantity, "count": count})
+
+
+# «Подобрали для вас» в пустой корзине и избранном: товары с галочкой «Топ продаж» в админке; не отмечен ни один —
+# эти три (решение владельца 2026-12-22: лупы 3.0, сканер Elite, установка S800; у SLT 3.0 Zumax нет фото — VisionX 3.0)
+SUGGEST_FALLBACK = [
+    "binokulyarnaya-lupa-ttl-visionx-30",
+    "intraoralnyy-skaner-shining-3d-aoralscan-elite",
+    "greenmed-s800-verhnyaya-podacha",
+]
+
+
+def cart_suggest(request):
+    products = Product.objects.filter(is_active=True, price_rub__gt=0).select_related("category").prefetch_related("images")
+    chosen = list(products.filter(is_top=True).order_by("category__parent__sort_order", "-priority", "name")[:8])
+    if not chosen:
+        found = {p.slug: p for p in products.filter(slug__in=SUGGEST_FALLBACK)}
+        chosen = [found[slug] for slug in SUGGEST_FALLBACK if slug in found]
+    items = []
+    for p in chosen:
+        image = p.images.all()[:1]
+        items.append({"id": p.id, "slug": p.slug, "name": p.name, "category": p.category.name, "price": float(p.price_rub),
+                      "image": image[0].image.url if image else None})
+    return JsonResponse({"items": items})
 
 
 def cart_list(request):
@@ -288,6 +311,7 @@ def orders_list(request):
     orders = (
         Order.objects.filter(user=request.user)
         .select_related("invoice")
+        .prefetch_related("items")
         .order_by("-created_at")
     )
     result = []
@@ -297,6 +321,9 @@ def orders_list(request):
             "number": o.number,
             "created_at": o.created_at.strftime("%d.%m.%Y"),
             "status": o.get_status_display(),
+            # Код статуса — для цвета метки в карточке заказа; названия — первые товары заказа
+            "status_code": o.status,
+            "item_names": [i.product_name for i in o.items.all() if i.kind == OrderItem.Kind.PRODUCT][:3],
             "total": float(o.total_amount) if o.total_amount is not None else 0.0,
             "items_count": o.items.count(),
             "invoice_url": reverse("orders:invoice_download", args=[o.number]) if has_invoice else None,

@@ -368,7 +368,7 @@
    
    .checkout-summary {
      position: sticky;
-     top: 20px;
+     top: 92px; /* под закреплённой шапкой (72px) */
      min-width: 0;
      padding: 24px;
      border: 1px solid rgba(190,200,210,.9);
@@ -843,4 +843,44 @@
 /* Предупреждение о валютных позициях */
 .checkout-summary__note { margin: 12px 0 0; color: #8a5a00; font-size: 12px; line-height: 1.45; }
 .checkout-summary__note[hidden] { display: none; }
-/* Товар без остатка: оформляется, срок поставки уточняет менеджер */
+/* Пустая корзина: без формы оформления и без «К оплате 0 ₽» */
+.checkout-is-empty .checkout-main,
+.checkout-is-empty .checkout-summary__total { display: none; }
+
+.checkout-is-empty .checkout-layout { grid-template-columns: minmax(0, 560px); justify-content: center; }
+
+.checkout-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 28px 0 8px;
+}
+
+.checkout-empty__title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -.02em;
+  color: #0f1419;
+}
+
+.checkout-empty__hint {
+  margin: 0;
+  font-size: 14px;
+  color: #8a919b;
+}
+
+.checkout-empty__btn {
+  display: inline-flex;
+  align-items: center;
+  height: 48px;
+  margin-top: 12px;
+  padding: 0 24px;
+  border-radius: 14px;
+  background: #0f1419;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}

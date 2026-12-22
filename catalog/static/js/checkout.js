@@ -108,6 +108,11 @@
   const formBox = el("checkout-form");
   const successBox = el("checkout-success");
   let cartVersion = "";
+  let cartData = null;
+  function renderTotal() {
+    if (totalBox) totalBox.textContent = fmt(cartData ? cartData.total : 0);
+  }
+
   const CURRENCY_NOTE = "Сумма по позициям в валюте предварительная — окончательная фиксируется в счёте по курсу ЦБ на дату подтверждения";
 
   function currencyNote(show) {
@@ -133,15 +138,22 @@
       const res = await fetch("/cart/");
       const data = await res.json();
       cartVersion = data.version || "";
+      cartData = data;
       currencyNote(!!data.has_foreign_currency);
   
-      if (!data.items || !data.items.length) {
-        itemsBox.innerHTML =
-          '<p class="checkout-summary__empty">Корзина пуста</p>';
-        if (totalBox) totalBox.textContent = fmt(0);
+      // Пустая корзина: формы оформления и «К оплате 0 ₽» нет — только переход в каталог
+      if (!data.items || !data.items.length || !(data.total > 0)) {
+        document.body.classList.add("checkout-is-empty");
+        itemsBox.innerHTML = `<div class="checkout-empty">
+          <p class="checkout-empty__title">Корзина пуста</p>
+          <p class="checkout-empty__hint">Оформить заказ можно, когда в корзине есть товары</p>
+          <a class="checkout-empty__btn" href="/catalog/">Перейти в каталог</a>
+        </div>`;
+        renderTotal();
         if (submitBtn) submitBtn.disabled = true;
         return;
       }
+      document.body.classList.remove("checkout-is-empty");
   
       itemsBox.innerHTML = data.items
         .map(
@@ -160,7 +172,7 @@
         )
         .join("");
   
-      if (totalBox) totalBox.textContent = fmt(data.total);
+      renderTotal();
       if (submitBtn) submitBtn.disabled = false;
     } catch (e) {
       console.error("Ошибка загрузки корзины:", e);
@@ -184,6 +196,10 @@
   
   async function submitOrder() {
     if (errorBox) errorBox.textContent = "";
+    if (!cartData || !cartData.items || !cartData.items.length || !(cartData.total > 0)) {
+      if (errorBox) errorBox.textContent = "Корзина пуста — добавьте товары";
+      return;
+    }
   
     const body = {
       contact_name: el("co-name")?.value.trim() || "",

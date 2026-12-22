@@ -341,3 +341,29 @@ def test_same_product_variant_unique_in_db(unit):
     CartItem.objects.create(session=session, product=unit_product, variant=str(soft.pk))
     with pytest.raises(IntegrityError), transaction.atomic():
         CartItem.objects.create(session=session, product=unit_product, variant=str(soft.pk))
+
+
+def _suggest_product(slug, name, price=1000, is_top=False):
+    return Product.objects.create(
+        slug=slug, name=name, price=price, is_top=is_top,
+        brand=Brand.objects.get_or_create(name="Бренд")[0], category=Category.objects.get_or_create(name="Раздел")[0],
+    )
+
+
+def test_suggest_falls_back_to_owner_picks_in_order(client):
+    from .views import SUGGEST_FALLBACK
+    for i, slug in enumerate(reversed(SUGGEST_FALLBACK)):
+        _suggest_product(slug, f"Товар {i}")
+    _suggest_product("other", "Другой")
+    items = client.get("/cart/suggest/").json()["items"]
+    assert [it["slug"] for it in items] == SUGGEST_FALLBACK
+
+
+def test_suggest_shows_only_top_when_marked(client):
+    from .views import SUGGEST_FALLBACK
+    _suggest_product(SUGGEST_FALLBACK[0], "Запасной")
+    _suggest_product("top-1", "Топ", is_top=True)
+    _suggest_product("top-free", "Топ без цены", price=0, is_top=True)
+    items = client.get("/cart/suggest/").json()["items"]
+    assert [it["slug"] for it in items] == ["top-1"]
+    assert items[0]["id"] and items[0]["category"] == "Раздел"

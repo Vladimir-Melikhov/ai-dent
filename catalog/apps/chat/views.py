@@ -46,6 +46,8 @@ def quotes_list(request):
         items.append({
             "number": q.number, "created_at": q.created_at.astimezone().strftime("%d.%m.%Y"),
             "status": status, "total": float(q.total), "items_count": len(q.items),
+            "expired": q.valid_until < today,
+            "item_names": [str(it.get("name") or "") for it in q.items if isinstance(it, dict)][:3],
             "url": f"/chat/quote/{q.id}/",
         })
     return JsonResponse({"items": items})

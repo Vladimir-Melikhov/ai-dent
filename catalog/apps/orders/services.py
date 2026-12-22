@@ -32,13 +32,13 @@ class CartInvalid(Exception):
 
 
 def cart_item_allowed(product: Product) -> str | None:
-    """Правило допуска — одно для витрины и агента: товар активен и у него есть цена в рублях.
+    """Правило допуска — одно для витрины и агента: товар активен и у него есть цена в рублях больше нуля.
 
     Наличия на сайте нет, остаток не проверяется. Количество 1–999 закреплено в БД.
     """
     if not product.is_active:
         return "товар больше недоступен"
-    if product.price_rub is None:
+    if product.price_rub is None or product.price_rub <= 0:
         return "цена по запросу — оставьте заявку менеджеру"
     return None
 

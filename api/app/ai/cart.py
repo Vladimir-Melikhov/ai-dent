@@ -113,8 +113,8 @@ async def allowed_product(session: AsyncSession, product_id: int) -> tuple[Produ
                                                                selectinload(Product.options)])
     if product is None or not product.is_active:
         return None, "товара нет в каталоге"
-    if product.price_rub is None:
-        return None, "цена по запросу (нет курса валюты) — предложи заявку менеджеру"
+    if product.price_rub is None or product.price_rub <= 0:
+        return None, "цена по запросу — предложи заявку менеджеру"
     return product, None
 
 

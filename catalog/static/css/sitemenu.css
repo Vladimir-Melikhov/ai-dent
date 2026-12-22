@@ -1,0 +1,483 @@
+/* ============================================================
+   Шапка и меню — одни на всех экранах
+   Шапка: слева меню (на компьютере рядом разделы сайта), по центру логотип, справа поиск, избранное и корзина
+   тонкими иконками; у гостя на компьютере — «Войти». В цвет сайта: наверху прозрачная, при прокрутке —
+   дымчатая подложка с размытием в тон фона.
+   Меню: панель слева, разделы сайта крупно вертикальным списком, быстрые кнопки, аккаунт внизу.
+   ============================================================ */
+
+.header__actions[hidden] { display: none; }
+
+/* ---- шапка ---- */
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0;
+  height: 72px;
+  padding: 0 24px;
+  background: transparent;
+  border-bottom: 1px solid transparent;
+  transition: background .25s, border-color .25s;
+}
+
+.header.is-scrolled {
+  background: rgba(238, 239, 242, .74);
+  -webkit-backdrop-filter: saturate(160%) blur(20px);
+  backdrop-filter: saturate(160%) blur(20px);
+  border-bottom-color: rgba(15, 20, 25, .06);
+}
+
+.header__m {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.header__m--left { justify-self: start; }
+.header__m--right { justify-self: end; }
+
+.header__logo { justify-self: center; }
+.header__logo img { height: 30px; }
+
+/* разделы сайта рядом с кнопкой меню (только компьютер) */
+.header .header__nav {
+  display: flex;
+  gap: 26px;
+  margin: 0 0 0 18px;
+}
+
+.header .header__nav a {
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -.01em;
+  color: #3d4654;
+}
+
+.header .header__nav a:hover { color: #0f1419; }
+
+.header__icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: #0f1419;
+  -webkit-tap-highlight-color: transparent;
+  transition: background .15s;
+}
+
+.header__icon:hover { background: rgba(15, 20, 25, .05); }
+.header__icon:active { background: rgba(15, 20, 25, .08); }
+
+.header__icon svg {
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.header__icon--m { display: none; }
+
+.header__icon-badge {
+  position: absolute;
+  top: 6px;
+  right: 4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #0f1419;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  box-shadow: 0 0 0 2px #eeeff2;
+}
+
+.header__icon-badge[hidden] { display: none; }
+
+/* «Войти» у гостя на компьютере — тонкая обводка, как кнопки меню */
+.header__login {
+  height: 40px;
+  margin-right: 8px;
+  padding: 0 18px;
+  border: 1px solid rgba(15, 20, 25, .16);
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f1419;
+  transition: background .15s, border-color .15s;
+}
+
+.header__login:hover { background: #0f1419; border-color: #0f1419; color: #fff; }
+
+
+/* ---- поиск поверх шапки ---- */
+.header__search {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 8px 0 16px;
+  background: rgba(238, 239, 242, .96);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  border-bottom: 1px solid rgba(15, 20, 25, .06);
+  animation: smFade .18s ease;
+}
+
+.header__search[hidden] { display: none; }
+
+.header__search svg {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: #6b7380;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.header__search input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  border: none;
+  outline: none;
+  background: none;
+  font-size: 16px; /* меньше 16 — iPhone увеличивает страницу при фокусе */
+  color: #0f1419;
+}
+
+.header__search input::-webkit-search-cancel-button { display: none; }
+
+.header__search button {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f1419;
+}
+
+/* компьютер: строка поиска по центру шапки, не во всю ширину */
+@media (min-width: 961px) {
+  .header__search {
+    padding: 0 max(24px, calc(50% - 360px));
+  }
+
+  .header__search input { font-size: 17px; }
+}
+
+/* узкий компьютер: разделы сайта уходят в меню, чтобы не наезжать на логотип */
+@media (min-width: 961px) and (max-width: 1180px) {
+  .header .header__nav { display: none; }
+}
+
+/* телефон и планшет: меню, поиск, логотип, избранное, корзина — пять равных по ширине кнопок во всю строку,
+   у каждой кликабельна вся ячейка (как в примере владельца); разделы и «Войти» — только в меню */
+@media (max-width: 960px) {
+  .header {
+    grid-template-columns: 1fr 1fr auto 1fr 1fr;
+    height: 56px;
+    padding: 0;
+  }
+
+  .header__m { display: contents; }
+  .header__logo { padding: 0 10px; }
+  .header__logo img { height: 24px; }
+  .header .header__nav,
+  .header .header__login,
+  .header .header__icon--d { display: none; }
+
+  .header__icon,
+  .header__icon--m {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+  }
+
+  .header__icon:hover { background: none; }
+
+  /* значки крупнее; левые чуть сдвинуты к левому краю, правые — к правому (ячейка остаётся кликабельной целиком) */
+  .header__icon svg { width: 27px; height: 27px; }
+  .header__m--left .header__icon { padding-right: 18px; }
+  .header__m--right .header__icon { padding-left: 18px; }
+
+  /* число товаров — у самой сумки, а не у края широкой ячейки */
+  .header__icon-badge {
+    top: calc(50% - 19px);
+    right: auto;
+    left: calc(50% + 13px);
+  }
+}
+
+/* ---- меню ---- */
+html.is-menu-open { overflow: hidden; }
+
+.sitemenu {
+  display: block;
+  position: fixed;
+  inset: 0;
+  z-index: 210;
+}
+
+.sitemenu[hidden] { display: none; }
+
+.sitemenu__overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 20, 25, .32);
+  animation: smFade .25s ease;
+}
+
+.sitemenu__panel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: 0 6px calc(20px + env(safe-area-inset-bottom));
+  background: #fff;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: smSlide .34s cubic-bezier(.2, .8, .2, 1);
+}
+
+.sitemenu__top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 56px;
+  background: #fff;
+}
+
+.sitemenu__logo img { height: 24px; }
+
+.sitemenu__nav {
+  display: flex;
+  flex-direction: column;
+  padding: 20px 18px 0;
+}
+
+.sitemenu__link {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 15px 0 14px;
+  border-bottom: 1px solid #eef0f2;
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.1;
+  letter-spacing: -.04em;
+  color: #0f1419;
+}
+
+.sitemenu__link span {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  color: #a3a9b2;
+}
+
+.sitemenu__link.is-current { color: #8a919b; }
+.sitemenu__link.is-current span { color: #0f1419; }
+
+.sitemenu__cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 0 16px;
+  border-bottom: 1px solid #eef0f2;
+}
+
+.sitemenu__cats a {
+  padding: 8px 13px;
+  border: 1px solid #e3e6ea;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #3d4654;
+}
+
+.sitemenu__cats a:active { background: #f4f5f7; }
+
+.sitemenu__quick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 24px 18px 0;
+}
+
+.sitemenu__quick button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 50px;
+  padding: 0 16px;
+  border-radius: 14px;
+  background: #f4f5f7;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f1419;
+  text-align: left;
+}
+
+.sitemenu__quick button:active { background: #eceef1; }
+
+.sitemenu__count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #0f1419;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+
+.sitemenu__count[hidden] { display: none; }
+
+.sitemenu__account {
+  margin-top: auto;
+  padding: 28px 18px 0;
+}
+
+.sitemenu__acts {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 18px;
+  border-top: 1px solid #eef0f2;
+}
+
+.sitemenu__phone-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sitemenu__phone {
+  font-size: 16px;
+  font-weight: 600;
+  color: #0f1419;
+  white-space: nowrap;
+}
+
+.sitemenu__acts form { margin: 0; }
+
+.sitemenu__logout {
+  width: 100%;
+  height: 48px;
+  padding: 0 20px;
+  border: 1px solid #d9dde2;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #0f1419;
+}
+
+.sitemenu__delete {
+  font-size: 13px;
+  color: #8a919b;
+}
+
+.sitemenu__login {
+  width: 100%;
+  height: 52px;
+  border-radius: 14px;
+  background: #0f1419;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.sitemenu__hint {
+  margin: 10px 0 0;
+  font-size: 13px;
+  text-align: center;
+  color: #8a919b;
+}
+
+/* пункты появляются по очереди, сверху вниз */
+.sitemenu__link,
+.sitemenu__cats,
+.sitemenu__quick,
+.sitemenu__account {
+  animation: smItem .5s cubic-bezier(.2, .8, .2, 1) both;
+  animation-delay: calc(var(--i, 0) * 40ms + 90ms);
+}
+
+/* планшет и компьютер: меню — панель слева, страница видна за затемнением */
+@media (min-width: 641px) {
+  .sitemenu__panel {
+    width: 460px;
+    padding: 0 14px 28px;
+    box-shadow: 24px 0 60px rgba(15, 20, 28, .16);
+  }
+
+  .sitemenu__top { height: 64px; }
+  .sitemenu__link { font-size: 36px; }
+  .sitemenu__link:hover { color: #6b7380; }
+  .sitemenu__quick button:hover { background: #eceef1; }
+}
+
+@media (min-width: 641px) and (max-width: 960px) {
+  .header { height: 64px; }
+  .header__logo { padding: 0 24px; }
+  .header__logo img { height: 28px; }
+}
+
+/* самый узкий экран: разделы чуть мельче */
+@media (max-width: 360px) {
+  .sitemenu__link { font-size: 28px; }
+  .sitemenu__nav,
+  .sitemenu__quick,
+  .sitemenu__account { padding-left: 14px; padding-right: 14px; }
+}
+
+@keyframes smFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes smSlide {
+  from { transform: translateX(-24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@keyframes smItem {
+  from { transform: translateY(10px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sitemenu__overlay,
+  .sitemenu__panel,
+  .sitemenu__link,
+  .sitemenu__cats,
+  .sitemenu__quick,
+  .sitemenu__account,
+  .header__search { animation: none; }
+}

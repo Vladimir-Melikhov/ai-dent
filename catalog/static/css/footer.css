@@ -43,6 +43,20 @@
 
 .site-footer__links a:hover { color: var(--text); }
 
+/* «Удалить аккаунт» — в подвале, выглядит как ссылки рядом (из корзины убран) */
+.site-footer__delete {
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: color .2s ease;
+}
+
+.site-footer__delete:hover { color: var(--text); }
+
 .site-footer__meta {
   flex: 0 0 auto;
   font-size: 11.5px;
